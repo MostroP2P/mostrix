@@ -212,10 +212,12 @@ pub fn handoff_reason(subject: &str) -> String {
 pub fn apply_live_dm(app: &mut AppState, dm: SolverDm) {
     let needs_action = dm.needs_action();
     let created_at = dm.created_at;
+    let reason = handoff_reason(&dm.subject);
     if add_live_dm(&mut app.solver_dms, dm, app.solver_dm_scope.as_ref()) && needs_action {
-        app.terminal_alert.record_event(
+        app.terminal_alert.record_event_with_preview(
             created_at,
             crate::ui::terminal_alert::AlertKind::AssistantDm,
+            &reason,
         );
     }
 }

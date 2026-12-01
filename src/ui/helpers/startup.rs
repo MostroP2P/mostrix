@@ -1342,14 +1342,15 @@ pub fn apply_user_order_chat_updates(app: &mut AppState, updates: Vec<crate::ui:
                     let _ = remember_user_dispute_chat_inner_id(&order_id, &inner_id);
                 }
             }
-            messages_vec.push(msg);
             if from_other_party {
                 let kind = match update.channel {
                     UserChatChannel::Peer => AlertKind::PeerChat,
                     UserChatChannel::Solver => AlertKind::SolverChat,
                 };
-                app.terminal_alert.record_event(ts, kind);
+                app.terminal_alert
+                    .record_event_with_preview(ts, kind, &msg.content);
             }
+            messages_vec.push(msg);
             if ts > max_ts {
                 max_ts = ts;
             }
@@ -1539,8 +1540,9 @@ pub async fn apply_admin_chat_updates(
                 continue;
             }
             let _ = remember_dispute_chat_inner_id(&dispute_key, party, &inner_id);
+            app.terminal_alert
+                .record_event_with_preview(ts, AlertKind::DisputeChat, &msg.content);
             messages_vec.push(msg);
-            app.terminal_alert.record_event(ts, AlertKind::DisputeChat);
             if ts > max_ts {
                 max_ts = ts;
             }

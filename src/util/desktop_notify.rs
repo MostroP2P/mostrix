@@ -82,9 +82,23 @@ pub fn detect_channel_from_env() -> DesktopChannel {
     detect_channel(|key| std::env::var(key).ok())
 }
 
+/// Longest preview snippet, in characters.
+const PREVIEW_MAX_CHARS: usize = 100;
+
+/// One-line, length-capped snippet of an event for the popup body.
+pub fn preview_snippet(text: &str) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= PREVIEW_MAX_CHARS {
+        return flat;
+    }
+    let cut: String = flat.chars().take(PREVIEW_MAX_CHARS - 1).collect();
+    format!("{}…", cut.trim_end())
+}
+
 /// Notification body for a coalesced burst presented as `kind`.
 /// `unread` is the window-title count; it is appended when above one.
-pub fn notification_body(kind: AlertKind, unread: usize) -> String {
+/// `preview` (only passed when `notification_preview` is on) follows the kind text.
+pub fn notification_body(kind: AlertKind, unread: usize, preview: Option<&str>) -> String {
     let what = match kind {
         AlertKind::TradeAction => "A trade needs your action",
         AlertKind::AssistantDm => "A dispute needs a solver",
@@ -93,10 +107,14 @@ pub fn notification_body(kind: AlertKind, unread: usize) -> String {
         AlertKind::DisputeChat => "New message in a dispute chat",
         AlertKind::PeerChat => "New message from your counterparty",
     };
-    if unread > 1 {
-        format!("{what} ({unread} unread)")
+    let count = if unread > 1 {
+        format!(" ({unread} unread)")
     } else {
-        what.to_string()
+        String::new()
+    };
+    match preview.filter(|p| !p.is_empty()) {
+        Some(p) => format!("{what}{count}: {p}"),
+        None => format!("{what}{count}"),
     }
 }
 
@@ -306,13 +324,34 @@ mod tests {
     #[test]
     fn body_names_the_kind_and_counts_bursts() {
         assert_eq!(
-            notification_body(AlertKind::TradeAction, 1),
+            notification_body(AlertKind::TradeAction, 1, None),
             "A trade needs your action"
         );
         assert_eq!(
-            notification_body(AlertKind::PeerChat, 3),
+            notification_body(AlertKind::PeerChat, 3, None),
             "New message from your counterparty (3 unread)"
         );
+    }
+
+    #[test]
+    fn body_appends_preview_after_kind_and_count() {
+        assert_eq!(
+            notification_body(AlertKind::PeerChat, 2, Some("see you at 5")),
+            "New message from your counterparty (2 unread): see you at 5"
+        );
+        assert_eq!(
+            notification_body(AlertKind::PeerChat, 1, Some("")),
+            "New message from your counterparty"
+        );
+    }
+
+    #[test]
+    fn preview_snippet_is_single_line_and_capped() {
+        assert_eq!(preview_snippet("hi\n  there\tyou"), "hi there you");
+        let long = "x".repeat(300);
+        let snippet = preview_snippet(&long);
+        assert_eq!(snippet.chars().count(), PREVIEW_MAX_CHARS);
+        assert!(snippet.ends_with('…'));
     }
 
     #[test]

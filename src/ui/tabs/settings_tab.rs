@@ -19,8 +19,8 @@ pub enum SettingsMenuAction {
     ClearBuyerLnAddress,
     AddCurrencyFilter,
     ClearCurrencyFilters,
-    ToggleNotifications,
-    TestNotification,
+    /// Opens the Background Alerts submenu.
+    AlertSettings,
     ViewSeedWords,
     RestoreSession,
     ImportSeedWords,
@@ -34,8 +34,6 @@ type SettingsMenuRow = (SettingsMenuAction, &'static str);
 
 /// Base label for the `notifications_enabled` toggle; rendered with an ON/OFF suffix.
 pub const NOTIFICATIONS_LABEL: &str = "Background Alerts";
-/// Fires bell, sound and desktop notification once, to check they reach the user.
-pub const TEST_NOTIFICATION_LABEL: &str = "Test Notification";
 
 /// Single source of truth for Admin Settings rows (action + list label).
 ///
@@ -44,7 +42,7 @@ pub const TEST_NOTIFICATION_LABEL: &str = "Test Notification";
 /// set via **Change Admin Key** — generating a fresh keypair would overwrite
 /// `admin_privkey` with a key the daemon rejects.
 #[allow(clippy::redundant_static_lifetimes)]
-const ADMIN_SETTINGS: [SettingsMenuRow; 16] = [
+const ADMIN_SETTINGS: [SettingsMenuRow; 15] = [
     (SettingsMenuAction::SwitchMode, "Switch Mode (User ↔ Admin)"),
     (
         SettingsMenuAction::ChangeMostroPubkey,
@@ -70,11 +68,7 @@ const ADMIN_SETTINGS: [SettingsMenuRow; 16] = [
         SettingsMenuAction::ClearCurrencyFilters,
         "Clear Currency Filters",
     ),
-    (SettingsMenuAction::ToggleNotifications, NOTIFICATIONS_LABEL),
-    (
-        SettingsMenuAction::TestNotification,
-        TEST_NOTIFICATION_LABEL,
-    ),
+    (SettingsMenuAction::AlertSettings, NOTIFICATIONS_LABEL),
     (SettingsMenuAction::ViewSeedWords, "View Seed Words"),
     (SettingsMenuAction::AddDisputeSolver, "Add Dispute Solver"),
     (SettingsMenuAction::ChangeAdminKey, "Change Admin Key"),
@@ -86,7 +80,7 @@ const ADMIN_SETTINGS: [SettingsMenuRow; 16] = [
 
 /// Single source of truth for User Settings rows (action + list label).
 #[allow(clippy::redundant_static_lifetimes)]
-const USER_SETTINGS: [SettingsMenuRow; 18] = [
+const USER_SETTINGS: [SettingsMenuRow; 17] = [
     (SettingsMenuAction::SwitchMode, "Switch Mode (User ↔ Admin)"),
     (
         SettingsMenuAction::ChangeMostroPubkey,
@@ -120,11 +114,7 @@ const USER_SETTINGS: [SettingsMenuRow; 18] = [
         SettingsMenuAction::ClearCurrencyFilters,
         "Clear Currency Filters",
     ),
-    (SettingsMenuAction::ToggleNotifications, NOTIFICATIONS_LABEL),
-    (
-        SettingsMenuAction::TestNotification,
-        TEST_NOTIFICATION_LABEL,
-    ),
+    (SettingsMenuAction::AlertSettings, NOTIFICATIONS_LABEL),
     (SettingsMenuAction::ViewSeedWords, "View Seed Words"),
     (SettingsMenuAction::ImportSeedWords, "Import Seed Words"),
     (SettingsMenuAction::RestoreSession, "Restore Session"),
@@ -152,8 +142,9 @@ pub const MOSTRIX_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Display label for a row; toggles show their current state.
 fn row_label(action: SettingsMenuAction, label: &str, notifications_enabled: bool) -> String {
     match action {
-        SettingsMenuAction::ToggleNotifications => format!(
-            "{label}: {}",
+        // Enter opens the submenu; the row still shows the master switch.
+        SettingsMenuAction::AlertSettings => format!(
+            "{label}: {} \u{203a}",
             if notifications_enabled { "ON" } else { "OFF" }
         ),
         _ => label.to_string(),
@@ -350,22 +341,22 @@ mod tests {
 
     #[test]
     fn admin_settings_omit_generate_new_keys() {
-        assert_eq!(ADMIN_SETTINGS_OPTIONS_COUNT, 16);
+        assert_eq!(ADMIN_SETTINGS_OPTIONS_COUNT, 15);
         assert!(ADMIN_SETTINGS
             .iter()
             .all(|(action, _)| *action != SettingsMenuAction::GenerateNewKeys));
         assert!(matches!(
-            settings_action_for_index(UserRole::Admin, 14),
+            settings_action_for_index(UserRole::Admin, 13),
             Some(SettingsMenuAction::ChangeAdminKey)
         ));
-        assert!(settings_action_for_index(UserRole::Admin, 16).is_none());
+        assert!(settings_action_for_index(UserRole::Admin, 15).is_none());
     }
 
     #[test]
     fn only_admins_can_link_the_watchdog() {
         // Solver notifications follow the admin key's dispute chats.
         assert_eq!(
-            settings_action_for_index(UserRole::Admin, 15),
+            settings_action_for_index(UserRole::Admin, 14),
             Some(SettingsMenuAction::LinkWatchdog)
         );
         assert!(USER_SETTINGS
@@ -503,15 +494,14 @@ mod tests {
                 .iter()
                 .position(|(a, _)| *a == SettingsMenuAction::ClearCurrencyFilters)
                 .unwrap();
-            assert_eq!(rows[clear + 1].0, SettingsMenuAction::ToggleNotifications);
-            assert_eq!(rows[clear + 2].0, SettingsMenuAction::TestNotification);
+            assert_eq!(rows[clear + 1].0, SettingsMenuAction::AlertSettings);
         }
     }
 
     fn render_toggle_row(role: UserRole, enabled: bool) -> ratatui::buffer::Buffer {
         let idx = settings_rows(role)
             .iter()
-            .position(|(a, _)| *a == SettingsMenuAction::ToggleNotifications)
+            .position(|(a, _)| *a == SettingsMenuAction::AlertSettings)
             .expect("toggle row");
         let mut terminal = Terminal::new(TestBackend::new(80, 30)).unwrap();
         terminal

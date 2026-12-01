@@ -308,11 +308,56 @@ pub fn toggle_notifications(app: &mut AppState) -> Result<(), String> {
     Ok(())
 }
 
+/// A switch in the Settings → Background Alerts submenu (besides the master one).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlertSwitch {
+    Sound,
+    Desktop,
+    Preview,
+}
+
+impl AlertSwitch {
+    /// Pure mutation behind [`toggle_alert_switch`]; returns the new value.
+    fn flip(self, s: &mut crate::settings::Settings) -> bool {
+        let field = match self {
+            Self::Sound => &mut s.notification_sound,
+            Self::Desktop => &mut s.notification_desktop,
+            Self::Preview => &mut s.notification_preview,
+        };
+        *field = !*field;
+        *field
+    }
+}
+
+/// Flip one alert switch on disk and apply it to the running alert state so the
+/// submenu label and the next alert follow immediately.
+pub fn toggle_alert_switch(app: &mut AppState, switch: AlertSwitch) -> Result<(), String> {
+    let mut updated = None;
+    try_save_settings_with(
+        |s| updated = Some(switch.flip(s)),
+        "Failed to toggle alert setting",
+        "Alert setting toggled in settings file",
+    )?;
+    if let Some(enabled) = updated {
+        let alert = &mut app.terminal_alert;
+        match switch {
+            AlertSwitch::Sound => alert.set_sound_enabled(enabled),
+            AlertSwitch::Desktop => alert.set_desktop_enabled(enabled),
+            AlertSwitch::Preview => alert.set_preview_enabled(enabled),
+        }
+    }
+    Ok(())
+}
+
 /// What the Test Notification popup says about the desktop route, so users can
 /// tell why a popup did or did not appear.
-fn test_notification_message(desktop_enabled: bool, channel: DesktopChannel) -> String {
+fn test_notification_message(
+    sound_enabled: bool,
+    desktop_enabled: bool,
+    channel: DesktopChannel,
+) -> String {
     let desktop = match (desktop_enabled, channel) {
-        (false, _) => "desktop notification is off (notification_desktop = false in settings.toml)",
+        (false, _) => "desktop notification is off",
         (true, DesktopChannel::Osc(_)) => "desktop notification sent through the terminal",
         (true, DesktopChannel::External) => {
             "desktop notification sent with notify-send / osascript (install libnotify if none appears)"
@@ -321,13 +366,19 @@ fn test_notification_message(desktop_enabled: bool, channel: DesktopChannel) -> 
             "no desktop notification: this terminal has no known notification support over SSH / on Windows"
         }
     };
-    format!("Test alert sent: bell, sound and {desktop}.")
+    let sound = if sound_enabled {
+        "sound"
+    } else {
+        "no sound (Sound is off)"
+    };
+    format!("Test alert sent: bell, {sound} and {desktop}.")
 }
 
 /// Settings → Test Notification: fire every alert channel once on the next flush.
 pub fn test_notification(app: &mut AppState) {
     let result = if app.terminal_alert.request_test() {
         OperationResult::Info(test_notification_message(
+            app.terminal_alert.sound_enabled(),
             app.terminal_alert.desktop_enabled(),
             app.terminal_alert.desktop_channel(),
         ))
@@ -462,6 +513,29 @@ mod tests {
         let first = default_blossom_servers()[0].clone();
         add_blossom_entry(&mut servers, &format!("{first}/"));
         assert_eq!(servers, default_blossom_servers());
+    }
+
+    #[test]
+    fn alert_switches_flip_their_own_field() {
+        let mut s = crate::settings::Settings::default();
+        assert!(!AlertSwitch::Sound.flip(&mut s));
+        assert!(!s.notification_sound);
+        assert!(s.notification_desktop && !s.notification_preview);
+        assert!(!AlertSwitch::Desktop.flip(&mut s));
+        assert!(!s.notification_desktop);
+        assert!(AlertSwitch::Preview.flip(&mut s));
+        assert!(s.notification_preview);
+        assert!(s.notifications_enabled, "master switch untouched");
+    }
+
+    #[test]
+    fn test_message_reports_sound_and_desktop_route() {
+        let m = test_notification_message(true, true, DesktopChannel::External);
+        assert!(m.contains("bell, sound and"), "{m}");
+        assert!(m.contains("notify-send"), "{m}");
+        let m = test_notification_message(false, false, DesktopChannel::External);
+        assert!(m.contains("Sound is off"), "{m}");
+        assert!(m.contains("desktop notification is off"), "{m}");
     }
 
     #[test]

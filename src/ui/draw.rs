@@ -382,6 +382,9 @@ pub fn ui_draw(
             *selected_button,
         );
     }
+    if let UiMode::AlertSettings(selected) = &app.mode {
+        alert_settings_popup::render_alert_settings_popup(f, &app.terminal_alert, *selected);
+    }
     if let UiMode::RemoveRelay(selected, relays) = &app.mode {
         remove_relay_popup::render_remove_relay_popup(f, relays, *selected);
     }

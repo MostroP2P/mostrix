@@ -315,6 +315,10 @@ fn handle_up_key(
                 *selected = (*selected + count - 1) % count;
             }
         }
+        UiMode::AlertSettings(ref mut selected) => {
+            let count = crate::ui::alert_settings_popup::ALERT_SETTINGS_ROWS.len();
+            *selected = (*selected + count - 1) % count;
+        }
         UiMode::SelectMostroInstance(ref mut picker) => {
             let count = crate::ui::mostro_instances::picker_rows(&picker.filter).len();
             if count > 0 {
@@ -500,6 +504,10 @@ fn handle_down_key(
             if count > 0 {
                 *selected = (*selected + 1) % count;
             }
+        }
+        UiMode::AlertSettings(ref mut selected) => {
+            let count = crate::ui::alert_settings_popup::ALERT_SETTINGS_ROWS.len();
+            *selected = (*selected + 1) % count;
         }
         UiMode::SelectMostroInstance(ref mut picker) => {
             let count = crate::ui::mostro_instances::picker_rows(&picker.filter).len();

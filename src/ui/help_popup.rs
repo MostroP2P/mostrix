@@ -7,11 +7,10 @@ use super::constants::*;
 use super::{AppState, DisputeFilter, BACKGROUND_COLOR, PRIMARY_COLOR};
 use crate::ui::navigation::{AdminTab, Tab, UserRole, UserTab};
 
-const NOTIFICATIONS_HELP_USER: &str = "Toggle ON/OFF all out-of-focus alerts (bell, badge, sound, popup) for new trade messages and chats. Saves notifications_enabled in settings.toml.";
+const NOTIFICATIONS_HELP_USER: &str = "Enter opens the alerts submenu for new trade messages and chats while unfocused: ON/OFF for all alerts, Sound, Desktop Notification, Message Preview (off by default), and Test Notification. Saved in settings.toml.";
 /// Admins are also alerted when Serbero hands a dispute to a person or
 /// could not start mediating it.
-const NOTIFICATIONS_HELP_ADMIN: &str = "Toggle ON/OFF all out-of-focus alerts (bell, badge, sound, popup) for new trade messages, chats, Serbero handoffs and failed openings. Saves notifications_enabled in settings.toml.";
-const TEST_NOTIFICATION_HELP: &str = "Ring the bell, play the urgent sound and show a desktop notification once, to check alerts reach you. Needs Background Alerts ON; desktop popups follow notification_desktop in settings.toml.";
+const NOTIFICATIONS_HELP_ADMIN: &str = "Alerts for new trade messages, chats, Serbero handoffs and failed openings. Enter opens a submenu: ON/OFF for all alerts, Sound, Desktop Notification, Message Preview, Test Notification.";
 const MY_TRADES_FULL_HELP_MIN_WIDTH: u16 = 60;
 const ORDERS_FULL_HELP_MIN_HEIGHT: u16 = 11;
 const ORDERS_FULL_HELP_MIN_WIDTH: u16 = 48;
@@ -582,7 +581,6 @@ fn settings_instruction_lines(user_role: UserRole) -> (String, Vec<Line<'static>
             "Background Alerts",
             NOTIFICATIONS_HELP_ADMIN,
         ),
-        ("Test Notification", TEST_NOTIFICATION_HELP),
         (
             "View Seed Words",
             "Show your BIP-39 mnemonic from the local database. Press C to copy. Treat as highly sensitive.",
@@ -650,7 +648,6 @@ fn settings_instruction_lines(user_role: UserRole) -> (String, Vec<Line<'static>
             "Background Alerts",
             NOTIFICATIONS_HELP_USER,
         ),
-        ("Test Notification", TEST_NOTIFICATION_HELP),
         (
             "View Seed Words",
             "Show your BIP-39 mnemonic from the local database. Press C to copy. Treat as highly sensitive.",
