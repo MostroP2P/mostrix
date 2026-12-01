@@ -44,6 +44,13 @@ push_server_url = "https://mostro-push-server.fly.dev"
 # focused. Also toggled from Settings -> Background Alerts.
 notifications_enabled = true
 
+# Desktop notification popup for each background alert ("A trade needs your
+# action", "New message from your counterparty", ...). Never includes amounts,
+# invoices or chat text. Uses the terminal's own notifications on kitty, foot,
+# WezTerm, Ghostty and iTerm2, otherwise notify-send (Linux) / osascript (macOS).
+# Settings -> Test Notification checks that it works.
+notification_desktop = true
+
 # Chat-copy fallback after native clipboard failure. May send chat text to the
 # local terminal clipboard over SSH. Requires terminal OSC 52 support; restart
 # Mostrix after changing this setting.

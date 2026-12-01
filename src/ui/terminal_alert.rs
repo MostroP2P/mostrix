@@ -1,5 +1,6 @@
-//! Out-of-focus alerts: terminal bell, notification sound request, and
-//! window-title unread badge, all behind the single `notifications_enabled` setting.
+//! Out-of-focus alerts: terminal bell, notification sound request, desktop
+//! notification and window-title unread badge, all behind the
+//! `notifications_enabled` setting (desktop popups also need `notification_desktop`).
 //!
 //! Events (trade DMs, chat messages) and focus/input changes only mutate
 //! [`TerminalAlertState`]. Bytes reach the terminal exclusively through
@@ -10,6 +11,8 @@ use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
 use mostro_core::message::Action;
+
+use crate::util::desktop_notify::{self, DesktopChannel, NOTIFICATION_TITLE};
 
 pub const APP_TITLE: &str = "Mostrix";
 /// xterm window op: save the current window title on the terminal's title stack.
@@ -90,6 +93,14 @@ pub struct TerminalAlertState {
     sound_requested: Option<AlertKind>,
     /// Count currently rendered in the window title (0 = title untouched / restored).
     shown_badge: usize,
+    /// Route for desktop notifications, detected once at startup.
+    desktop: DesktopChannel,
+    desktop_enabled: bool,
+    /// The pending alert is Settings → Test Notification.
+    test_pending: bool,
+    /// Set by [`Self::flush`] on the [`DesktopChannel::External`] route; the main
+    /// loop spawns the notifier (needs the async runtime).
+    desktop_requested: Option<(AlertKind, String)>,
 }
 
 impl TerminalAlertState {
@@ -104,7 +115,45 @@ impl TerminalAlertState {
             last_attention: None,
             sound_requested: None,
             shown_badge: 0,
+            desktop: DesktopChannel::Off,
+            desktop_enabled: true,
+            test_pending: false,
+            desktop_requested: None,
         }
+    }
+
+    pub fn set_desktop_channel(&mut self, channel: DesktopChannel) {
+        self.desktop = channel;
+    }
+
+    pub fn desktop_channel(&self) -> DesktopChannel {
+        self.desktop
+    }
+
+    pub fn set_desktop_enabled(&mut self, enabled: bool) {
+        self.desktop_enabled = enabled;
+    }
+
+    pub fn desktop_enabled(&self) -> bool {
+        self.desktop_enabled
+    }
+
+    /// Settings → Test Notification: fire every channel on the next flush,
+    /// even while focused and inside the cooldown. Returns `false` (no-op)
+    /// when alerts are off.
+    pub fn request_test(&mut self) -> bool {
+        if !self.enabled {
+            return false;
+        }
+        self.pending = Some(AlertKind::TradeAction);
+        self.test_pending = true;
+        self.last_attention = None;
+        true
+    }
+
+    /// Notification for the main loop to show through a local command, once per flushed alert.
+    pub fn take_desktop_request(&mut self) -> Option<(AlertKind, String)> {
+        self.desktop_requested.take()
     }
 
     pub fn set_enabled(&mut self, enabled: bool) {
@@ -173,6 +222,7 @@ impl TerminalAlertState {
     fn clear_unread(&mut self) {
         self.unread = 0;
         self.pending = None;
+        self.test_pending = false;
     }
 
     /// Bursts ring once per [`ATTENTION_COOLDOWN`], except that an urgent kind
@@ -197,9 +247,11 @@ impl TerminalAlertState {
                 self.last_attention = Some((now, kind));
                 self.sound_requested = Some(kind);
                 out.write_all(BELL.as_bytes())?;
+                self.notify_desktop(out, kind)?;
                 wrote = true;
             }
         }
+        self.test_pending = false;
         if self.unread != self.shown_badge {
             // Raw OSC 0 rather than crossterm `SetTitle`, which may bypass `out` via WinAPI.
             write!(out, "\x1b]0;{}\x07", title_text(self.unread))?;
@@ -213,6 +265,30 @@ impl TerminalAlertState {
         }
         if wrote {
             out.flush()?;
+        }
+        Ok(())
+    }
+}
+
+impl TerminalAlertState {
+    /// Show the desktop notification for a ringing alert: written to `out` on
+    /// the OSC route, handed to the main loop on the external one.
+    fn notify_desktop(&mut self, out: &mut impl Write, kind: AlertKind) -> io::Result<()> {
+        if !self.desktop_enabled {
+            return Ok(());
+        }
+        let body = if self.test_pending {
+            desktop_notify::TEST_BODY.to_string()
+        } else {
+            desktop_notify::notification_body(kind, self.unread)
+        };
+        match self.desktop {
+            DesktopChannel::Off => {}
+            DesktopChannel::Osc(flavor) => {
+                let seq = desktop_notify::osc_sequence(flavor, NOTIFICATION_TITLE, &body);
+                out.write_all(seq.as_bytes())?;
+            }
+            DesktopChannel::External => self.desktop_requested = Some((kind, body)),
         }
         Ok(())
     }
@@ -457,5 +533,103 @@ mod tests {
         assert!(!flushed(&mut s, t1).starts_with(BELL));
         assert!(s.take_sound_request().is_none());
         assert_eq!(s.unread(), 2, "badge still counts it");
+    }
+
+    use crate::util::desktop_notify::OscFlavor;
+
+    fn unfocused_with(channel: DesktopChannel) -> TerminalAlertState {
+        let mut s = state();
+        s.set_focus(false);
+        s.set_desktop_channel(channel);
+        s
+    }
+
+    #[test]
+    fn osc_route_writes_notification_after_bell() {
+        let mut s = unfocused_with(DesktopChannel::Osc(OscFlavor::Osc777));
+        let now = Instant::now();
+        s.record_event_at(LAUNCH + 1, AlertKind::TradeAction, now);
+        let out = flushed(&mut s, now);
+        assert!(out.starts_with(&format!(
+            "{BELL}\x1b]777;notify;Mostrix;A trade needs your action\x07"
+        )));
+        assert!(s.take_desktop_request().is_none());
+    }
+
+    #[test]
+    fn external_route_hands_notification_to_main_loop() {
+        let mut s = unfocused_with(DesktopChannel::External);
+        let now = Instant::now();
+        s.record_event_at(LAUNCH + 1, AlertKind::PeerChat, now);
+        s.record_event_at(LAUNCH + 2, AlertKind::PeerChat, now);
+        let out = flushed(&mut s, now);
+        assert!(!out.contains("777"));
+        assert_eq!(
+            s.take_desktop_request(),
+            Some((
+                AlertKind::PeerChat,
+                "New message from your counterparty (2 unread)".to_string()
+            ))
+        );
+        assert!(s.take_desktop_request().is_none());
+    }
+
+    #[test]
+    fn desktop_notification_follows_bell_cooldown() {
+        let mut s = unfocused_with(DesktopChannel::External);
+        let t0 = Instant::now();
+        s.record_event_at(LAUNCH + 1, AlertKind::PeerChat, t0);
+        flushed(&mut s, t0);
+        assert!(s.take_desktop_request().is_some());
+        let t1 = t0 + Duration::from_secs(1);
+        s.record_event_at(LAUNCH + 2, AlertKind::PeerChat, t1);
+        flushed(&mut s, t1);
+        assert!(s.take_desktop_request().is_none());
+    }
+
+    #[test]
+    fn desktop_disabled_keeps_bell_and_sound() {
+        let mut s = unfocused_with(DesktopChannel::Osc(OscFlavor::Osc9));
+        s.set_desktop_enabled(false);
+        let now = Instant::now();
+        s.record_event_at(LAUNCH + 1, AlertKind::TradeAction, now);
+        let out = flushed(&mut s, now);
+        assert!(out.starts_with(BELL));
+        assert!(!out.contains("\x1b]9;"));
+        assert!(s.take_sound_request().is_some());
+    }
+
+    #[test]
+    fn test_request_fires_while_focused_and_inside_cooldown() {
+        let mut s = state();
+        s.set_desktop_channel(DesktopChannel::External);
+        s.set_focus(false);
+        let t0 = Instant::now();
+        s.record_event_at(LAUNCH + 1, AlertKind::TradeAction, t0);
+        flushed(&mut s, t0);
+        s.take_desktop_request();
+        s.take_sound_request();
+
+        s.set_focus(true);
+        assert!(s.request_test());
+        let out = flushed(&mut s, t0 + Duration::from_secs(1));
+        assert!(out.starts_with(BELL));
+        assert_eq!(s.take_sound_request(), Some(AlertKind::TradeAction));
+        assert_eq!(
+            s.take_desktop_request(),
+            Some((
+                AlertKind::TradeAction,
+                desktop_notify::TEST_BODY.to_string()
+            ))
+        );
+        assert_eq!(s.unread(), 0, "a test is not unread news");
+    }
+
+    #[test]
+    fn test_request_is_refused_when_alerts_are_off() {
+        let mut s = state();
+        s.set_enabled(false);
+        assert!(!s.request_test());
+        assert_eq!(flushed(&mut s, Instant::now()), "");
     }
 }

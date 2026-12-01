@@ -43,6 +43,10 @@ pub struct Settings {
     /// Toggled from Settings → Background Alerts.
     #[serde(default = "default_notifications_enabled")]
     pub notifications_enabled: bool,
+    /// Desktop popup (text + icon, no trade data) for each out-of-focus alert,
+    /// on top of bell / badge / sound. Only applies while `notifications_enabled`.
+    #[serde(default = "default_notifications_enabled")]
+    pub notification_desktop: bool,
     /// Opt-in OSC 52 fallback for chat copying when the native clipboard fails.
     #[serde(default)]
     pub clipboard_osc52: bool,
@@ -99,6 +103,7 @@ impl Default for Settings {
             blossom_servers: Vec::new(),
             push_server_url: default_push_server_url(),
             notifications_enabled: default_notifications_enabled(),
+            notification_desktop: default_notifications_enabled(),
             clipboard_osc52: false,
             trusted_dm_senders: Vec::new(),
             watchdog_pubkey: String::new(),
@@ -540,6 +545,7 @@ currencies_filter = []
 "#;
         let parsed: Settings = toml::from_str(toml_missing_key).expect("toml parse");
         assert!(parsed.notifications_enabled);
+        assert!(parsed.notification_desktop);
     }
 
     #[test]
@@ -581,6 +587,19 @@ currencies_filter = []
     #[test]
     fn embedded_default_template_enables_notifications() {
         let parsed: Settings = toml::from_str(DEFAULT_SETTINGS_TOML).expect("template parse");
+        assert!(parsed.notifications_enabled);
+        assert!(parsed.notification_desktop);
+    }
+
+    #[test]
+    fn desktop_notification_flag_round_trips_through_save_format() {
+        let settings = Settings {
+            notification_desktop: false,
+            ..Settings::default()
+        };
+        let serialized = toml::to_string_pretty(&settings).expect("serialize");
+        let parsed: Settings = toml::from_str(&serialized).expect("reparse");
+        assert!(!parsed.notification_desktop);
         assert!(parsed.notifications_enabled);
     }
 

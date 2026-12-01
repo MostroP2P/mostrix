@@ -71,7 +71,7 @@ impl SoundTier {
     }
 }
 
-/// One external player invocation.
+/// One external command invocation (sound player, notifier).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SoundCommand {
     pub program: String,
@@ -79,6 +79,13 @@ pub struct SoundCommand {
 }
 
 impl SoundCommand {
+    pub fn from_parts(program: &str, args: Vec<String>) -> Self {
+        Self {
+            program: program.to_string(),
+            args,
+        }
+    }
+
     fn new(program: &str, args: &[&str]) -> Self {
         Self {
             program: program.to_string(),

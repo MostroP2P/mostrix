@@ -20,6 +20,7 @@ pub enum SettingsMenuAction {
     AddCurrencyFilter,
     ClearCurrencyFilters,
     ToggleNotifications,
+    TestNotification,
     ViewSeedWords,
     RestoreSession,
     ImportSeedWords,
@@ -33,6 +34,8 @@ type SettingsMenuRow = (SettingsMenuAction, &'static str);
 
 /// Base label for the `notifications_enabled` toggle; rendered with an ON/OFF suffix.
 pub const NOTIFICATIONS_LABEL: &str = "Background Alerts";
+/// Fires bell, sound and desktop notification once, to check they reach the user.
+pub const TEST_NOTIFICATION_LABEL: &str = "Test Notification";
 
 /// Single source of truth for Admin Settings rows (action + list label).
 ///
@@ -41,7 +44,7 @@ pub const NOTIFICATIONS_LABEL: &str = "Background Alerts";
 /// set via **Change Admin Key** — generating a fresh keypair would overwrite
 /// `admin_privkey` with a key the daemon rejects.
 #[allow(clippy::redundant_static_lifetimes)]
-const ADMIN_SETTINGS: [SettingsMenuRow; 15] = [
+const ADMIN_SETTINGS: [SettingsMenuRow; 16] = [
     (SettingsMenuAction::SwitchMode, "Switch Mode (User ↔ Admin)"),
     (
         SettingsMenuAction::ChangeMostroPubkey,
@@ -68,6 +71,10 @@ const ADMIN_SETTINGS: [SettingsMenuRow; 15] = [
         "Clear Currency Filters",
     ),
     (SettingsMenuAction::ToggleNotifications, NOTIFICATIONS_LABEL),
+    (
+        SettingsMenuAction::TestNotification,
+        TEST_NOTIFICATION_LABEL,
+    ),
     (SettingsMenuAction::ViewSeedWords, "View Seed Words"),
     (SettingsMenuAction::AddDisputeSolver, "Add Dispute Solver"),
     (SettingsMenuAction::ChangeAdminKey, "Change Admin Key"),
@@ -79,7 +86,7 @@ const ADMIN_SETTINGS: [SettingsMenuRow; 15] = [
 
 /// Single source of truth for User Settings rows (action + list label).
 #[allow(clippy::redundant_static_lifetimes)]
-const USER_SETTINGS: [SettingsMenuRow; 17] = [
+const USER_SETTINGS: [SettingsMenuRow; 18] = [
     (SettingsMenuAction::SwitchMode, "Switch Mode (User ↔ Admin)"),
     (
         SettingsMenuAction::ChangeMostroPubkey,
@@ -114,6 +121,10 @@ const USER_SETTINGS: [SettingsMenuRow; 17] = [
         "Clear Currency Filters",
     ),
     (SettingsMenuAction::ToggleNotifications, NOTIFICATIONS_LABEL),
+    (
+        SettingsMenuAction::TestNotification,
+        TEST_NOTIFICATION_LABEL,
+    ),
     (SettingsMenuAction::ViewSeedWords, "View Seed Words"),
     (SettingsMenuAction::ImportSeedWords, "Import Seed Words"),
     (SettingsMenuAction::RestoreSession, "Restore Session"),
@@ -339,22 +350,22 @@ mod tests {
 
     #[test]
     fn admin_settings_omit_generate_new_keys() {
-        assert_eq!(ADMIN_SETTINGS_OPTIONS_COUNT, 15);
+        assert_eq!(ADMIN_SETTINGS_OPTIONS_COUNT, 16);
         assert!(ADMIN_SETTINGS
             .iter()
             .all(|(action, _)| *action != SettingsMenuAction::GenerateNewKeys));
         assert!(matches!(
-            settings_action_for_index(UserRole::Admin, 13),
+            settings_action_for_index(UserRole::Admin, 14),
             Some(SettingsMenuAction::ChangeAdminKey)
         ));
-        assert!(settings_action_for_index(UserRole::Admin, 15).is_none());
+        assert!(settings_action_for_index(UserRole::Admin, 16).is_none());
     }
 
     #[test]
     fn only_admins_can_link_the_watchdog() {
         // Solver notifications follow the admin key's dispute chats.
         assert_eq!(
-            settings_action_for_index(UserRole::Admin, 14),
+            settings_action_for_index(UserRole::Admin, 15),
             Some(SettingsMenuAction::LinkWatchdog)
         );
         assert!(USER_SETTINGS
@@ -493,6 +504,7 @@ mod tests {
                 .position(|(a, _)| *a == SettingsMenuAction::ClearCurrencyFilters)
                 .unwrap();
             assert_eq!(rows[clear + 1].0, SettingsMenuAction::ToggleNotifications);
+            assert_eq!(rows[clear + 2].0, SettingsMenuAction::TestNotification);
         }
     }
 

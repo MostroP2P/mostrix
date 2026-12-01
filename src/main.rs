@@ -1219,6 +1219,8 @@ async fn main() -> Result<(), anyhow::Error> {
         ];
         app.terminal_alert
             .set_enabled(current_settings.notifications_enabled);
+        app.terminal_alert
+            .set_desktop_enabled(current_settings.notification_desktop);
         terminal.draw(|f| ui_draw(f, &mut app, &orders, &disputes, Some(&status_lines)))?;
         if let Err(e) = app
             .terminal_alert
@@ -1228,6 +1230,9 @@ async fn main() -> Result<(), anyhow::Error> {
         }
         if let Some(kind) = app.terminal_alert.take_sound_request() {
             crate::util::alert_sound::play_alert_sound(kind);
+        }
+        if let Some((kind, body)) = app.terminal_alert.take_desktop_request() {
+            crate::util::desktop_notify::notify_external(kind, body);
         }
     }
 
