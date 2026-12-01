@@ -1,6 +1,7 @@
 use crate::ui::key_handler::validation::normalize_blossom_server_url;
-use crate::ui::{AppState, UserRole};
+use crate::ui::{AppState, OperationResult, UiMode, UserRole};
 use crate::util::blossom::default_blossom_servers;
+use crate::util::desktop_notify::DesktopChannel;
 use lnurl::lightning_address::LightningAddress;
 use nostr_sdk::prelude::RelayUrl;
 use std::str::FromStr;
@@ -305,6 +306,37 @@ pub fn toggle_notifications(app: &mut AppState) -> Result<(), String> {
         app.terminal_alert.set_enabled(enabled);
     }
     Ok(())
+}
+
+/// What the Test Notification popup says about the desktop route, so users can
+/// tell why a popup did or did not appear.
+fn test_notification_message(desktop_enabled: bool, channel: DesktopChannel) -> String {
+    let desktop = match (desktop_enabled, channel) {
+        (false, _) => "desktop notification is off (notification_desktop = false in settings.toml)",
+        (true, DesktopChannel::Osc(_)) => "desktop notification sent through the terminal",
+        (true, DesktopChannel::External) => {
+            "desktop notification sent with notify-send / osascript (install libnotify if none appears)"
+        }
+        (true, DesktopChannel::Off) => {
+            "no desktop notification: this terminal has no known notification support over SSH / on Windows"
+        }
+    };
+    format!("Test alert sent: bell, sound and {desktop}.")
+}
+
+/// Settings → Test Notification: fire every alert channel once on the next flush.
+pub fn test_notification(app: &mut AppState) {
+    let result = if app.terminal_alert.request_test() {
+        OperationResult::Info(test_notification_message(
+            app.terminal_alert.desktop_enabled(),
+            app.terminal_alert.desktop_channel(),
+        ))
+    } else {
+        OperationResult::Info(
+            "Background Alerts are OFF: turn them on to test notifications.".to_string(),
+        )
+    };
+    app.mode = UiMode::operation_result(result);
 }
 
 /// Switch the in-memory role and flag the admin reload either way: entering

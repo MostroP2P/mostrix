@@ -582,7 +582,13 @@ impl AppState {
             pending_post_take_operation_result: None,
             fatal_exit_on_close: false,
             order_form_draft: None,
-            terminal_alert: TerminalAlertState::new(chrono::Utc::now().timestamp()),
+            terminal_alert: {
+                let mut alert = TerminalAlertState::new(chrono::Utc::now().timestamp());
+                let channel = crate::util::desktop_notify::detect_channel_from_env();
+                log::info!("Desktop notifications route: {channel:?}");
+                alert.set_desktop_channel(channel);
+                alert
+            },
         }
     }
 
