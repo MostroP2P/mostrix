@@ -341,6 +341,15 @@ pub fn order_info_warnings(info: &OrderInfo) -> Vec<OrderInfoWarning> {
                     bond.amount
                 ),
             )),
+            BondState::PendingSettle => out.push(OrderInfoWarning::new(
+                Caution,
+                format!(
+                    "The {who} bond ({} sats) was slashed, but its hold invoice is not \
+                     settled yet: Mostro keeps retrying, and the bond goes back to the \
+                     {who} if the invoice expires first.",
+                    bond.amount
+                ),
+            )),
             BondState::PendingPayout => out.push(OrderInfoWarning::new(
                 Note,
                 format!(
@@ -1230,6 +1239,29 @@ mod tests {
         assert!(warnings[2]
             .text
             .contains("maker bond (700 sats) was slashed"));
+    }
+
+    #[test]
+    fn pending_settle_bond_raises_a_caution() {
+        let info = OrderInfo {
+            status: "success".into(),
+            bonds: vec![BondInfo {
+                role: BondRole::Maker,
+                amount: 700,
+                state: BondState::PendingSettle,
+                slash_reason: None,
+                kind: BondKind::Bond,
+                root_order_id: None,
+            }],
+            ..Default::default()
+        };
+        let warnings = order_info_warnings(&info);
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].level, WarningLevel::Caution);
+        assert!(warnings[0]
+            .text
+            .contains("maker bond (700 sats) was slashed, but its hold invoice is not settled"));
+        assert_eq!(wire_name(&BondState::PendingSettle), "pending-settle");
     }
 
     #[test]
