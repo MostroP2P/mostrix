@@ -213,7 +213,10 @@ pub fn apply_live_dm(app: &mut AppState, dm: SolverDm) {
     let needs_action = dm.needs_action();
     let created_at = dm.created_at;
     if add_live_dm(&mut app.solver_dms, dm, app.solver_dm_scope.as_ref()) && needs_action {
-        app.terminal_alert.record_event(created_at);
+        app.terminal_alert.record_event(
+            created_at,
+            crate::ui::terminal_alert::AlertKind::AssistantDm,
+        );
     }
 }
 

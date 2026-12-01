@@ -5,6 +5,7 @@ use crate::ui::orders::{
     invoice_popup_allowed_for_order_status, local_user_must_act_on_invoice_popup,
     order_message_to_notification, order_message_to_waiting_notification, OrderMessage,
 };
+use crate::ui::terminal_alert::AlertKind;
 use crate::ui::{AppState, InvoiceInputState, MessageNotification, UiMode};
 use mostro_core::prelude::Action;
 use std::collections::HashMap;
@@ -359,7 +360,10 @@ fn is_below_startup_floor(notification: &MessageNotification, app: &AppState) ->
 /// Handle message notification from the notification channel
 pub fn handle_message_notification(notification: MessageNotification, app: &mut AppState) {
     if !is_below_startup_floor(&notification, app) {
-        app.terminal_alert.record_event(notification.timestamp);
+        app.terminal_alert.record_event(
+            notification.timestamp,
+            AlertKind::from_trade_action(&notification.action),
+        );
     }
 
     if let Some(order_id) = notification.order_id {
