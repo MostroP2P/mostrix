@@ -47,7 +47,8 @@ pub struct Settings {
     /// on top of bell / badge / sound. Only applies while `notifications_enabled`.
     /// A missing key is `false`: popups can reach notification history and the
     /// lock screen, so configs written before this setting existed stay opted out
-    /// (the shipped template opts new installs in).
+    /// (the shipped template opts new installs in). Toggled from Settings →
+    /// Desktop Popups, which also writes the key into older configs.
     #[serde(default)]
     pub notification_desktop: bool,
     /// Opt-in OSC 52 fallback for chat copying when the native clipboard fails.

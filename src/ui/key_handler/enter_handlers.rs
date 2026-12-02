@@ -62,7 +62,7 @@ use crate::ui::key_handler::settings::{
     remove_relay_from_settings, restore_default_blossom_servers_in_settings,
     restore_default_relays_in_settings, save_blossom_server_to_settings, save_currency_to_settings,
     save_mostro_pubkey_to_settings, save_relay_to_settings, test_notification,
-    toggle_notifications, validate_ln_address_format,
+    toggle_desktop_notifications, toggle_notifications, validate_ln_address_format,
 };
 use crate::ui::key_handler::validation::{
     normalize_blossom_server_url, normalize_mostro_pubkey, normalize_relay_url,
@@ -1855,6 +1855,11 @@ fn handle_enter_normal_mode(app: &mut AppState, ctx: &super::EnterKeyContext<'_>
             }
             Some(SettingsMenuAction::ToggleNotifications) => {
                 if let Err(e) = toggle_notifications(app) {
+                    app.mode = UiMode::operation_result(OperationResult::Error(e));
+                }
+            }
+            Some(SettingsMenuAction::ToggleDesktopNotifications) => {
+                if let Err(e) = toggle_desktop_notifications(app) {
                     app.mode = UiMode::operation_result(OperationResult::Error(e));
                 }
             }

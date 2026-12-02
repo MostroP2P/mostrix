@@ -160,6 +160,7 @@ pub fn ui_draw(
             app.user_role,
             app.selected_settings_option,
             app.terminal_alert.enabled(),
+            app.terminal_alert.desktop_enabled(),
         ),
         (Tab::User(UserTab::CreateNewOrder), UserRole::User) => {
             if let UiMode::UserMode(UserMode::CreatingOrder(form)) = &app.mode {
@@ -187,6 +188,7 @@ pub fn ui_draw(
                 app.user_role,
                 app.selected_settings_option,
                 app.terminal_alert.enabled(),
+                app.terminal_alert.desktop_enabled(),
             )
         }
         (Tab::User(UserTab::Exit), UserRole::User)

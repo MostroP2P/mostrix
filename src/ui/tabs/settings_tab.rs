@@ -20,6 +20,7 @@ pub enum SettingsMenuAction {
     AddCurrencyFilter,
     ClearCurrencyFilters,
     ToggleNotifications,
+    ToggleDesktopNotifications,
     TestNotification,
     ViewSeedWords,
     RestoreSession,
@@ -34,6 +35,8 @@ type SettingsMenuRow = (SettingsMenuAction, &'static str);
 
 /// Base label for the `notifications_enabled` toggle; rendered with an ON/OFF suffix.
 pub const NOTIFICATIONS_LABEL: &str = "Background Alerts";
+/// Base label for the `notification_desktop` toggle; rendered with an ON/OFF suffix.
+pub const DESKTOP_NOTIFICATIONS_LABEL: &str = "Desktop Popups";
 /// Fires bell, sound and desktop notification once, to check they reach the user.
 pub const TEST_NOTIFICATION_LABEL: &str = "Test Notification";
 
@@ -44,7 +47,7 @@ pub const TEST_NOTIFICATION_LABEL: &str = "Test Notification";
 /// set via **Change Admin Key** — generating a fresh keypair would overwrite
 /// `admin_privkey` with a key the daemon rejects.
 #[allow(clippy::redundant_static_lifetimes)]
-const ADMIN_SETTINGS: [SettingsMenuRow; 16] = [
+const ADMIN_SETTINGS: [SettingsMenuRow; 17] = [
     (SettingsMenuAction::SwitchMode, "Switch Mode (User ↔ Admin)"),
     (
         SettingsMenuAction::ChangeMostroPubkey,
@@ -72,6 +75,10 @@ const ADMIN_SETTINGS: [SettingsMenuRow; 16] = [
     ),
     (SettingsMenuAction::ToggleNotifications, NOTIFICATIONS_LABEL),
     (
+        SettingsMenuAction::ToggleDesktopNotifications,
+        DESKTOP_NOTIFICATIONS_LABEL,
+    ),
+    (
         SettingsMenuAction::TestNotification,
         TEST_NOTIFICATION_LABEL,
     ),
@@ -86,7 +93,7 @@ const ADMIN_SETTINGS: [SettingsMenuRow; 16] = [
 
 /// Single source of truth for User Settings rows (action + list label).
 #[allow(clippy::redundant_static_lifetimes)]
-const USER_SETTINGS: [SettingsMenuRow; 18] = [
+const USER_SETTINGS: [SettingsMenuRow; 19] = [
     (SettingsMenuAction::SwitchMode, "Switch Mode (User ↔ Admin)"),
     (
         SettingsMenuAction::ChangeMostroPubkey,
@@ -122,6 +129,10 @@ const USER_SETTINGS: [SettingsMenuRow; 18] = [
     ),
     (SettingsMenuAction::ToggleNotifications, NOTIFICATIONS_LABEL),
     (
+        SettingsMenuAction::ToggleDesktopNotifications,
+        DESKTOP_NOTIFICATIONS_LABEL,
+    ),
+    (
         SettingsMenuAction::TestNotification,
         TEST_NOTIFICATION_LABEL,
     ),
@@ -150,12 +161,20 @@ pub fn settings_action_for_index(user_role: UserRole, idx: usize) -> Option<Sett
 pub const MOSTRIX_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Display label for a row; toggles show their current state.
-fn row_label(action: SettingsMenuAction, label: &str, notifications_enabled: bool) -> String {
+fn row_label(
+    action: SettingsMenuAction,
+    label: &str,
+    notifications_enabled: bool,
+    desktop_enabled: bool,
+) -> String {
+    let on_off = |on: bool| if on { "ON" } else { "OFF" };
     match action {
-        SettingsMenuAction::ToggleNotifications => format!(
-            "{label}: {}",
-            if notifications_enabled { "ON" } else { "OFF" }
-        ),
+        SettingsMenuAction::ToggleNotifications => {
+            format!("{label}: {}", on_off(notifications_enabled))
+        }
+        SettingsMenuAction::ToggleDesktopNotifications => {
+            format!("{label}: {}", on_off(desktop_enabled))
+        }
         _ => label.to_string(),
     }
 }
@@ -171,6 +190,7 @@ pub fn render_settings_tab(
     user_role: UserRole,
     selected_option: usize,
     notifications_enabled: bool,
+    desktop_enabled: bool,
 ) {
     let block = Block::default()
         .title("⚙️  Settings")
@@ -276,7 +296,7 @@ pub fn render_settings_tab(
                 Style::default()
             };
             ListItem::new(Line::from(Span::styled(
-                row_label(*action, label, notifications_enabled),
+                row_label(*action, label, notifications_enabled, desktop_enabled),
                 style,
             )))
         })
@@ -350,22 +370,22 @@ mod tests {
 
     #[test]
     fn admin_settings_omit_generate_new_keys() {
-        assert_eq!(ADMIN_SETTINGS_OPTIONS_COUNT, 16);
+        assert_eq!(ADMIN_SETTINGS_OPTIONS_COUNT, 17);
         assert!(ADMIN_SETTINGS
             .iter()
             .all(|(action, _)| *action != SettingsMenuAction::GenerateNewKeys));
         assert!(matches!(
-            settings_action_for_index(UserRole::Admin, 14),
+            settings_action_for_index(UserRole::Admin, 15),
             Some(SettingsMenuAction::ChangeAdminKey)
         ));
-        assert!(settings_action_for_index(UserRole::Admin, 16).is_none());
+        assert!(settings_action_for_index(UserRole::Admin, 17).is_none());
     }
 
     #[test]
     fn only_admins_can_link_the_watchdog() {
         // Solver notifications follow the admin key's dispute chats.
         assert_eq!(
-            settings_action_for_index(UserRole::Admin, 15),
+            settings_action_for_index(UserRole::Admin, 16),
             Some(SettingsMenuAction::LinkWatchdog)
         );
         assert!(USER_SETTINGS
@@ -390,7 +410,7 @@ mod tests {
         let mut terminal = Terminal::new(backend).unwrap();
         terminal
             .draw(|f| {
-                render_settings_tab(f, f.area(), UserRole::User, 0, true);
+                render_settings_tab(f, f.area(), UserRole::User, 0, true, false);
             })
             .unwrap();
         let buf = terminal.backend().buffer();
@@ -406,7 +426,7 @@ mod tests {
         let mut terminal = Terminal::new(backend).unwrap();
         terminal
             .draw(|f| {
-                render_settings_tab(f, f.area(), UserRole::User, 0, true);
+                render_settings_tab(f, f.area(), UserRole::User, 0, true, false);
             })
             .unwrap();
         let buf = terminal.backend().buffer();
@@ -489,7 +509,7 @@ mod tests {
         let mut terminal = Terminal::new(backend).unwrap();
         terminal
             .draw(|f| {
-                render_settings_tab(f, f.area(), UserRole::User, import_idx, true);
+                render_settings_tab(f, f.area(), UserRole::User, import_idx, true, false);
             })
             .unwrap();
         let buf = terminal.backend().buffer();
@@ -504,7 +524,11 @@ mod tests {
                 .position(|(a, _)| *a == SettingsMenuAction::ClearCurrencyFilters)
                 .unwrap();
             assert_eq!(rows[clear + 1].0, SettingsMenuAction::ToggleNotifications);
-            assert_eq!(rows[clear + 2].0, SettingsMenuAction::TestNotification);
+            assert_eq!(
+                rows[clear + 2].0,
+                SettingsMenuAction::ToggleDesktopNotifications
+            );
+            assert_eq!(rows[clear + 3].0, SettingsMenuAction::TestNotification);
         }
     }
 
@@ -515,7 +539,7 @@ mod tests {
             .expect("toggle row");
         let mut terminal = Terminal::new(TestBackend::new(80, 30)).unwrap();
         terminal
-            .draw(|f| render_settings_tab(f, f.area(), role, idx, enabled))
+            .draw(|f| render_settings_tab(f, f.area(), role, idx, enabled, !enabled))
             .unwrap();
         terminal.backend().buffer().clone()
     }
@@ -523,14 +547,12 @@ mod tests {
     #[test]
     fn render_shows_notifications_toggle_state() {
         for role in [UserRole::User, UserRole::Admin] {
-            assert!(buffer_contains(
-                &render_toggle_row(role, true),
-                "Background Alerts: ON"
-            ));
-            assert!(buffer_contains(
-                &render_toggle_row(role, false),
-                "Background Alerts: OFF"
-            ));
+            let on = render_toggle_row(role, true);
+            assert!(buffer_contains(&on, "Background Alerts: ON"));
+            assert!(buffer_contains(&on, "Desktop Popups: OFF"));
+            let off = render_toggle_row(role, false);
+            assert!(buffer_contains(&off, "Background Alerts: OFF"));
+            assert!(buffer_contains(&off, "Desktop Popups: ON"));
         }
     }
 }
