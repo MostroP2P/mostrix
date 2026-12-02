@@ -5,6 +5,7 @@ pub mod chat_listener;
 pub mod chat_security;
 pub mod chat_utils;
 pub mod db_utils;
+pub mod desktop_notify;
 pub mod dm_utils;
 pub mod fatal;
 pub mod file_validation;

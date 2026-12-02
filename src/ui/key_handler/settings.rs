@@ -1,6 +1,7 @@
 use crate::ui::key_handler::validation::normalize_blossom_server_url;
-use crate::ui::{AppState, UserRole};
+use crate::ui::{AppState, OperationResult, UiMode, UserRole};
 use crate::util::blossom::default_blossom_servers;
+use crate::util::desktop_notify::DesktopChannel;
 use lnurl::lightning_address::LightningAddress;
 use nostr_sdk::prelude::RelayUrl;
 use std::str::FromStr;
@@ -307,6 +308,60 @@ pub fn toggle_notifications(app: &mut AppState) -> Result<(), String> {
     Ok(())
 }
 
+/// Pure mutation behind [`toggle_desktop_notifications`]; returns the new value.
+fn flip_notification_desktop(s: &mut crate::settings::Settings) -> bool {
+    s.notification_desktop = !s.notification_desktop;
+    s.notification_desktop
+}
+
+/// Flip `notification_desktop` on disk (Enter on "Desktop Popups") and apply it
+/// immediately. Also writes the key into configs created before it existed.
+pub fn toggle_desktop_notifications(app: &mut AppState) -> Result<(), String> {
+    let mut updated = None;
+    try_save_settings_with(
+        |s| updated = Some(flip_notification_desktop(s)),
+        "Failed to toggle desktop popups",
+        "Desktop popups toggled in settings file",
+    )?;
+    if let Some(enabled) = updated {
+        app.terminal_alert.set_desktop_enabled(enabled);
+    }
+    Ok(())
+}
+
+/// What the Test Notification popup says about the desktop route, so users can
+/// tell why a popup did or did not appear.
+fn test_notification_message(desktop_enabled: bool, channel: DesktopChannel) -> String {
+    let desktop = match (desktop_enabled, channel) {
+        (false, _) => "desktop popups are off (turn on Settings -> Desktop Popups)",
+        (true, DesktopChannel::Osc(_)) => {
+            "desktop notification handed to the terminal (some terminals hide it while this window is focused)"
+        }
+        (true, DesktopChannel::External) => {
+            "desktop notification requested via notify-send / osascript (install libnotify if none appears)"
+        }
+        (true, DesktopChannel::Off) => {
+            "no desktop notification: this terminal has no known notification support over SSH / on Windows"
+        }
+    };
+    format!("Test alert triggered: bell, sound and {desktop}.")
+}
+
+/// Settings → Test Notification: fire every alert channel once on the next flush.
+pub fn test_notification(app: &mut AppState) {
+    let result = if app.terminal_alert.request_test() {
+        OperationResult::Info(test_notification_message(
+            app.terminal_alert.desktop_enabled(),
+            app.terminal_alert.desktop_channel(),
+        ))
+    } else {
+        OperationResult::Info(
+            "Background Alerts are OFF: turn them on to test notifications.".to_string(),
+        )
+    };
+    app.mode = UiMode::operation_result(result);
+}
+
 /// Switch the in-memory role and flag the admin reload either way: entering
 /// admin loads disputes and starts the Serbero listener; leaving it stops
 /// the listener (the dispute load is a no-op in user mode).
@@ -439,6 +494,17 @@ mod tests {
         assert!(!settings.notifications_enabled);
         assert!(flip_notifications_enabled(&mut settings));
         assert!(settings.notifications_enabled);
+    }
+
+    #[test]
+    fn flip_notification_desktop_opts_a_legacy_config_in() {
+        // A config without the key parses as off; one flip turns it on and the
+        // saved file then carries `notification_desktop = true`.
+        let mut settings = crate::settings::Settings::default();
+        assert!(flip_notification_desktop(&mut settings));
+        let saved = toml::to_string_pretty(&settings).unwrap();
+        assert!(saved.contains("notification_desktop = true"));
+        assert!(!flip_notification_desktop(&mut settings));
     }
 
     #[test]
