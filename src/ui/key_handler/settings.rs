@@ -308,49 +308,82 @@ pub fn toggle_notifications(app: &mut AppState) -> Result<(), String> {
     Ok(())
 }
 
-/// Pure mutation behind [`toggle_desktop_notifications`]; returns the new value.
-fn flip_notification_desktop(s: &mut crate::settings::Settings) -> bool {
-    s.notification_desktop = !s.notification_desktop;
-    s.notification_desktop
+/// A switch in the Settings → Background Alerts submenu (besides the master one).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlertSwitch {
+    Sound,
+    Desktop,
+    Preview,
 }
 
-/// Flip `notification_desktop` on disk (Enter on "Desktop Popups") and apply it
-/// immediately. Also writes the key into configs created before it existed.
-pub fn toggle_desktop_notifications(app: &mut AppState) -> Result<(), String> {
+impl AlertSwitch {
+    /// Pure mutation behind [`toggle_alert_switch`]; returns the new value.
+    fn flip(self, s: &mut crate::settings::Settings) -> bool {
+        let field = match self {
+            Self::Sound => &mut s.notification_sound,
+            Self::Desktop => &mut s.notification_desktop,
+            Self::Preview => &mut s.notification_preview,
+        };
+        *field = !*field;
+        *field
+    }
+}
+
+/// Flip one alert switch on disk and apply it to the running alert state so the
+/// submenu label and the next alert follow immediately.
+pub fn toggle_alert_switch(app: &mut AppState, switch: AlertSwitch) -> Result<(), String> {
     let mut updated = None;
     try_save_settings_with(
-        |s| updated = Some(flip_notification_desktop(s)),
-        "Failed to toggle desktop popups",
-        "Desktop popups toggled in settings file",
+        |s| updated = Some(switch.flip(s)),
+        "Failed to toggle alert setting",
+        "Alert setting toggled in settings file",
     )?;
     if let Some(enabled) = updated {
-        app.terminal_alert.set_desktop_enabled(enabled);
+        let alert = &mut app.terminal_alert;
+        match switch {
+            AlertSwitch::Sound => alert.set_sound_enabled(enabled),
+            AlertSwitch::Desktop => alert.set_desktop_enabled(enabled),
+            AlertSwitch::Preview => alert.set_preview_enabled(enabled),
+        }
     }
     Ok(())
 }
 
 /// What the Test Notification popup says about the desktop route, so users can
 /// tell why a popup did or did not appear.
-fn test_notification_message(desktop_enabled: bool, channel: DesktopChannel) -> String {
+fn test_notification_message(
+    sound_enabled: bool,
+    desktop_enabled: bool,
+    channel: DesktopChannel,
+) -> String {
     let desktop = match (desktop_enabled, channel) {
-        (false, _) => "desktop popups are off (turn on Settings -> Desktop Popups)",
+        (false, _) => "desktop notification is off (turn on Desktop Notification in this menu)",
         (true, DesktopChannel::Osc(_)) => {
             "desktop notification handed to the terminal (some terminals hide it while this window is focused)"
+        }
+        (true, DesktopChannel::External) if cfg!(windows) => {
+            "desktop notification requested as a Windows toast (check Windows notification / Do not disturb settings if none appears)"
         }
         (true, DesktopChannel::External) => {
             "desktop notification requested via notify-send / osascript (install libnotify if none appears)"
         }
         (true, DesktopChannel::Off) => {
-            "no desktop notification: this terminal has no known notification support over SSH / on Windows"
+            "no desktop notification: this terminal has no known notification support over SSH"
         }
     };
-    format!("Test alert triggered: bell, sound and {desktop}.")
+    let sound = if sound_enabled {
+        "sound"
+    } else {
+        "no sound (Sound is off)"
+    };
+    format!("Test alert triggered: bell, {sound} and {desktop}.")
 }
 
 /// Settings → Test Notification: fire every alert channel once on the next flush.
 pub fn test_notification(app: &mut AppState) {
     let result = if app.terminal_alert.request_test() {
         OperationResult::Info(test_notification_message(
+            app.terminal_alert.sound_enabled(),
             app.terminal_alert.desktop_enabled(),
             app.terminal_alert.desktop_channel(),
         ))
@@ -488,6 +521,34 @@ mod tests {
     }
 
     #[test]
+    fn alert_switches_flip_their_own_field() {
+        let mut s = crate::settings::Settings::default();
+        assert!(!AlertSwitch::Sound.flip(&mut s));
+        assert!(!s.notification_sound);
+        assert!(!s.notification_desktop && !s.notification_preview);
+        assert!(AlertSwitch::Desktop.flip(&mut s));
+        assert!(s.notification_desktop);
+        assert!(AlertSwitch::Preview.flip(&mut s));
+        assert!(s.notification_preview);
+        assert!(s.notifications_enabled, "master switch untouched");
+    }
+
+    #[test]
+    fn test_message_reports_sound_and_desktop_route() {
+        let m = test_notification_message(true, true, DesktopChannel::External);
+        assert!(m.contains("bell, sound and"), "{m}");
+        let route = if cfg!(windows) {
+            "Windows toast"
+        } else {
+            "notify-send"
+        };
+        assert!(m.contains(route), "{m}");
+        let m = test_notification_message(false, false, DesktopChannel::External);
+        assert!(m.contains("Sound is off"), "{m}");
+        assert!(m.contains("desktop notification is off"), "{m}");
+    }
+
+    #[test]
     fn flip_notifications_enabled_toggles_the_flag() {
         let mut settings = crate::settings::Settings::default();
         assert!(!flip_notifications_enabled(&mut settings));
@@ -497,14 +558,16 @@ mod tests {
     }
 
     #[test]
-    fn flip_notification_desktop_opts_a_legacy_config_in() {
+    fn desktop_switch_opts_a_legacy_config_in() {
         // A config without the key parses as off; one flip turns it on and the
         // saved file then carries `notification_desktop = true`.
-        let mut settings = crate::settings::Settings::default();
-        assert!(flip_notification_desktop(&mut settings));
+        let mut settings: crate::settings::Settings =
+            toml::from_str("mostro_pubkey = \"\"\nnsec_privkey = \"\"\nadmin_privkey = \"\"\nrelays = []\nlog_level = \"info\"\ncurrencies_filter = []\n")
+                .unwrap();
+        assert!(!settings.notification_desktop);
+        assert!(AlertSwitch::Desktop.flip(&mut settings));
         let saved = toml::to_string_pretty(&settings).unwrap();
         assert!(saved.contains("notification_desktop = true"));
-        assert!(!flip_notification_desktop(&mut settings));
     }
 
     #[test]

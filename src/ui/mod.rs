@@ -5,6 +5,7 @@ pub const BACKGROUND_COLOR: Color = Color::Rgb(29, 33, 44); // #1D212C
 
 pub mod admin_key_confirm;
 pub mod admin_state;
+pub mod alert_settings_popup;
 pub(crate) mod app_state;
 pub(crate) mod chat;
 pub mod constants;

@@ -350,6 +350,20 @@ pub fn apply_open_invoice_popup_from_execute(
     );
 }
 
+/// Desktop popup preview of a trade DM (shown only with `notification_preview`):
+/// action, amount when known, and the short order id.
+fn trade_alert_preview(notification: &MessageNotification) -> String {
+    let mut parts = vec![notification.message_preview.clone()];
+    if let Some(sats) = notification.sat_amount.filter(|s| *s > 0) {
+        parts.push(format!("{sats} sats"));
+    }
+    if let Some(id) = notification.order_id {
+        let id = id.simple().to_string();
+        parts.push(format!("order {}", &id[..8]));
+    }
+    parts.join(", ")
+}
+
 /// Replayed DM at or below the order's startup hydration floor.
 fn is_below_startup_floor(notification: &MessageNotification, app: &AppState) -> bool {
     notification
@@ -387,8 +401,11 @@ fn trade_alert_kind(notification: &MessageNotification, app: &AppState) -> Alert
 pub fn handle_message_notification(notification: MessageNotification, app: &mut AppState) {
     if !is_below_startup_floor(&notification, app) {
         let kind = trade_alert_kind(&notification, app);
-        app.terminal_alert
-            .record_event(notification.timestamp, kind);
+        app.terminal_alert.record_event_with_preview(
+            notification.timestamp,
+            kind,
+            &trade_alert_preview(&notification),
+        );
     }
 
     if let Some(order_id) = notification.order_id {

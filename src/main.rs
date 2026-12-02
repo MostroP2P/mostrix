@@ -1217,10 +1217,7 @@ async fn main() -> Result<(), anyhow::Error> {
                 mostro_instance_currencies, currencies_filter_str
             ),
         ];
-        app.terminal_alert
-            .set_enabled(current_settings.notifications_enabled);
-        app.terminal_alert
-            .set_desktop_enabled(current_settings.notification_desktop);
+        app.terminal_alert.apply_settings(&current_settings);
         terminal.draw(|f| ui_draw(f, &mut app, &orders, &disputes, Some(&status_lines)))?;
         if let Err(e) = app
             .terminal_alert

@@ -48,9 +48,17 @@ pub struct Settings {
     /// A missing key is `false`: popups can reach notification history and the
     /// lock screen, so configs written before this setting existed stay opted out
     /// (the shipped template opts new installs in). Toggled from Settings →
-    /// Desktop Popups, which also writes the key into older configs.
+    /// Background Alerts → Desktop Notification, which also writes the key into
+    /// older configs.
     #[serde(default)]
     pub notification_desktop: bool,
+    /// Mostrix's own alert sound (per-priority); the terminal bell is unaffected.
+    #[serde(default = "default_notifications_enabled")]
+    pub notification_sound: bool,
+    /// Add a snippet of the event (chat text, trade action and amount) to desktop
+    /// popups. Off by default: popups can reach notification history or a locked screen.
+    #[serde(default)]
+    pub notification_preview: bool,
     /// Opt-in OSC 52 fallback for chat copying when the native clipboard fails.
     #[serde(default)]
     pub clipboard_osc52: bool,
@@ -108,6 +116,8 @@ impl Default for Settings {
             push_server_url: default_push_server_url(),
             notifications_enabled: default_notifications_enabled(),
             notification_desktop: false,
+            notification_sound: default_notifications_enabled(),
+            notification_preview: false,
             clipboard_osc52: false,
             trusted_dm_senders: Vec::new(),
             watchdog_pubkey: String::new(),
@@ -553,6 +563,8 @@ currencies_filter = []
             !parsed.notification_desktop,
             "upgrades must not silently enable lock-screen-visible popups"
         );
+        assert!(parsed.notification_sound);
+        assert!(!parsed.notification_preview, "preview is opt-in");
     }
 
     #[test]
@@ -596,6 +608,8 @@ currencies_filter = []
         let parsed: Settings = toml::from_str(DEFAULT_SETTINGS_TOML).expect("template parse");
         assert!(parsed.notifications_enabled);
         assert!(parsed.notification_desktop);
+        assert!(parsed.notification_sound);
+        assert!(!parsed.notification_preview);
     }
 
     #[test]
@@ -608,6 +622,19 @@ currencies_filter = []
         let parsed: Settings = toml::from_str(&serialized).expect("reparse");
         assert!(parsed.notification_desktop);
         assert!(parsed.notifications_enabled);
+    }
+
+    #[test]
+    fn sound_and_preview_flags_round_trip_through_save_format() {
+        let settings = Settings {
+            notification_sound: false,
+            notification_preview: true,
+            ..Settings::default()
+        };
+        let serialized = toml::to_string_pretty(&settings).expect("serialize");
+        let parsed: Settings = toml::from_str(&serialized).expect("reparse");
+        assert!(!parsed.notification_sound);
+        assert!(parsed.notification_preview);
     }
 
     #[test]

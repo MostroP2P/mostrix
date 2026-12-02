@@ -160,7 +160,6 @@ pub fn ui_draw(
             app.user_role,
             app.selected_settings_option,
             app.terminal_alert.enabled(),
-            app.terminal_alert.desktop_enabled(),
         ),
         (Tab::User(UserTab::CreateNewOrder), UserRole::User) => {
             if let UiMode::UserMode(UserMode::CreatingOrder(form)) = &app.mode {
@@ -188,7 +187,6 @@ pub fn ui_draw(
                 app.user_role,
                 app.selected_settings_option,
                 app.terminal_alert.enabled(),
-                app.terminal_alert.desktop_enabled(),
             )
         }
         (Tab::User(UserTab::Exit), UserRole::User)
@@ -383,6 +381,9 @@ pub fn ui_draw(
             relay_string,
             *selected_button,
         );
+    }
+    if let UiMode::AlertSettings(selected) = &app.mode {
+        alert_settings_popup::render_alert_settings_popup(f, &app.terminal_alert, *selected);
     }
     if let UiMode::RemoveRelay(selected, relays) = &app.mode {
         remove_relay_popup::render_remove_relay_popup(f, relays, *selected);

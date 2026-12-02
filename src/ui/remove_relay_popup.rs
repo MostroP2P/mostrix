@@ -17,6 +17,25 @@ pub fn render_remove_url_list_popup(
     urls: &[String],
     selected: usize,
 ) {
+    render_list_popup(
+        f,
+        title,
+        empty_message,
+        urls,
+        selected,
+        "\u{2191}\u{2193} move \u{2022} Enter remove \u{2022} Esc close",
+    );
+}
+
+/// Centered dropdown-style list popup (List + scrollbar + `hint` line).
+pub fn render_list_popup(
+    f: &mut ratatui::Frame,
+    title: &str,
+    empty_message: &str,
+    urls: &[String],
+    selected: usize,
+    hint: &str,
+) {
     let area = f.area();
     let content_rows = urls.len().clamp(1, 8) as u16;
     let width = 60u16.min(area.width).max(1);
@@ -90,7 +109,7 @@ pub fn render_remove_url_list_popup(
     if let Some(hint_area) = hint_area {
         f.render_widget(
             Paragraph::new(Span::styled(
-                "\u{2191}\u{2193} move \u{2022} Enter remove \u{2022} Esc close",
+                hint.to_string(),
                 Style::default().fg(Color::DarkGray),
             ))
             .style(Style::default().bg(BACKGROUND_COLOR)),

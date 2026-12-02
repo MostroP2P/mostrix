@@ -81,6 +81,8 @@ pub enum UiMode {
     /// Settings: pick a relay to remove (list index into the snapshot of
     /// configured relays taken when the picker opened — no per-frame disk reads).
     RemoveRelay(usize, Vec<String>),
+    /// Settings → Background Alerts submenu; selected row index.
+    AlertSettings(usize),
     /// Settings: confirm removing a relay (relay_url, picker index to restore
     /// on cancel, selected_button).
     ConfirmRemoveRelay(String, usize, bool),
@@ -227,6 +229,7 @@ impl Clone for UiMode {
             UiMode::AddRelay(state) => UiMode::AddRelay(state.clone()),
             UiMode::ConfirmRelay(relay, selected) => UiMode::ConfirmRelay(relay.clone(), *selected),
             UiMode::RemoveRelay(idx, relays) => UiMode::RemoveRelay(*idx, relays.clone()),
+            UiMode::AlertSettings(idx) => UiMode::AlertSettings(*idx),
             UiMode::ConfirmRemoveRelay(relay, idx, selected) => {
                 UiMode::ConfirmRemoveRelay(relay.clone(), *idx, *selected)
             }

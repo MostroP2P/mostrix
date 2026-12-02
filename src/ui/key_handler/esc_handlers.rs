@@ -118,6 +118,7 @@ pub fn handle_esc_key(app: &mut AppState) -> bool {
         | UiMode::SelectMostroInstance(_)
         | UiMode::AddRelay(_)
         | UiMode::RemoveRelay(..)
+        | UiMode::AlertSettings(_)
         | UiMode::AddBlossomServer(_)
         | UiMode::LinkWatchdogKey(_)
         | UiMode::LinkWatchdogCode(..)

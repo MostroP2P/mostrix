@@ -45,13 +45,24 @@ push_server_url = "https://mostro-push-server.fly.dev"
 notifications_enabled = true
 
 # Desktop notification popup for each background alert ("A trade needs your
-# action", "New message from your counterparty", ...). Never includes amounts,
-# invoices or chat text. Uses the terminal's own notifications on kitty, foot,
-# WezTerm, Ghostty and iTerm2, otherwise notify-send (Linux) / osascript (macOS).
-# Settings -> Test Notification checks that it works. Also toggled from
-# Settings -> Desktop Popups. If this key is missing (configs from older
-# versions), desktop popups stay off until turned on there.
+# action", "New message from your counterparty", ...). Includes no amounts,
+# invoices or chat text unless notification_preview (below) is turned on.
+# Uses the terminal's own notifications on kitty, foot,
+# WezTerm, Ghostty and iTerm2, otherwise notify-send (Linux) / osascript (macOS) /
+# a Windows toast via powershell.exe.
+# Settings -> Background Alerts -> Test Notification checks that it works, and
+# Desktop Notification in the same submenu toggles it. If this key is missing
+# (configs from older versions), desktop popups stay off until turned on there.
 notification_desktop = true
+
+# Mostrix's own alert sound: a distinct sound for "action required", trade
+# updates and chat messages. The terminal bell is not affected.
+notification_sound = true
+
+# Add a short snippet to desktop notifications: chat text, or trade action,
+# amount and order id. Off by default because notifications can be kept in the
+# desktop's history or shown on a locked screen.
+notification_preview = false
 
 # Chat-copy fallback after native clipboard failure. May send chat text to the
 # local terminal clipboard over SSH. Requires terminal OSC 52 support; restart

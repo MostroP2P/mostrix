@@ -1,6 +1,8 @@
 //! Out-of-focus alerts: terminal bell, notification sound request, desktop
 //! notification and window-title unread badge, all behind the
-//! `notifications_enabled` setting (desktop popups also need `notification_desktop`).
+//! `notifications_enabled` setting. Sound, desktop popup and message preview
+//! have their own switches (`notification_sound`, `notification_desktop`,
+//! `notification_preview`), set from Settings → Background Alerts.
 //!
 //! Events (trade DMs, chat messages) and focus/input changes only mutate
 //! [`TerminalAlertState`]. Bytes reach the terminal exclusively through
@@ -96,6 +98,12 @@ pub struct TerminalAlertState {
     /// Route for desktop notifications, detected once at startup.
     desktop: DesktopChannel,
     desktop_enabled: bool,
+    /// Mostrix plays its own sound (the terminal bell is separate and always rings).
+    sound_enabled: bool,
+    /// Desktop popups include a snippet of the event (opt-in: it can expose trade data).
+    preview_enabled: bool,
+    /// Snippet for the pending kind, kept only while `preview_enabled`.
+    pending_preview: Option<String>,
     /// The pending alert is Settings → Test Notification.
     test_pending: bool,
     /// Set by [`Self::flush`] on the [`DesktopChannel::External`] route; the main
@@ -119,6 +127,9 @@ impl TerminalAlertState {
             shown_badge: 0,
             desktop: DesktopChannel::Off,
             desktop_enabled: true,
+            sound_enabled: true,
+            preview_enabled: false,
+            pending_preview: None,
             test_pending: false,
             desktop_requested: None,
             desktop_seq: 0,
@@ -139,6 +150,25 @@ impl TerminalAlertState {
 
     pub fn desktop_enabled(&self) -> bool {
         self.desktop_enabled
+    }
+
+    pub fn set_sound_enabled(&mut self, enabled: bool) {
+        self.sound_enabled = enabled;
+    }
+
+    pub fn sound_enabled(&self) -> bool {
+        self.sound_enabled
+    }
+
+    pub fn set_preview_enabled(&mut self, enabled: bool) {
+        self.preview_enabled = enabled;
+        if !enabled {
+            self.pending_preview = None;
+        }
+    }
+
+    pub fn preview_enabled(&self) -> bool {
+        self.preview_enabled
     }
 
     /// Settings → Test Notification: fire every channel on the next flush,
@@ -164,6 +194,16 @@ impl TerminalAlertState {
         if !enabled {
             self.clear_unread();
         }
+    }
+
+    /// Mirror every alert switch from `settings`. Called at startup before any
+    /// listener can deliver an event (the preview snippet is decided when the
+    /// event is recorded) and again each frame to follow on-disk edits.
+    pub fn apply_settings(&mut self, settings: &crate::settings::Settings) {
+        self.set_enabled(settings.notifications_enabled);
+        self.set_desktop_enabled(settings.notification_desktop);
+        self.set_sound_enabled(settings.notification_sound);
+        self.set_preview_enabled(settings.notification_preview);
     }
 
     pub fn enabled(&self) -> bool {
@@ -195,15 +235,42 @@ impl TerminalAlertState {
 
     /// Record a new `kind` event with rumor timestamp `event_ts`. Returns whether it alerted.
     pub fn record_event(&mut self, event_ts: i64, kind: AlertKind) -> bool {
-        self.record_event_at(event_ts, kind, Instant::now())
+        self.record(event_ts, kind, None, Instant::now())
+    }
+
+    /// Like [`Self::record_event`], with a snippet (chat text, DM subject…) shown
+    /// in the desktop popup when `notification_preview` is on; dropped otherwise.
+    pub fn record_event_with_preview(
+        &mut self,
+        event_ts: i64,
+        kind: AlertKind,
+        preview: &str,
+    ) -> bool {
+        self.record(event_ts, kind, Some(preview), Instant::now())
     }
 
     pub fn record_event_at(&mut self, event_ts: i64, kind: AlertKind, now: Instant) -> bool {
+        self.record(event_ts, kind, None, now)
+    }
+
+    fn record(
+        &mut self,
+        event_ts: i64,
+        kind: AlertKind,
+        preview: Option<&str>,
+        now: Instant,
+    ) -> bool {
         if !self.enabled || event_ts < self.launch_ts || self.user_is_present(now) {
             return false;
         }
         self.unread = self.unread.saturating_add(1);
-        self.pending = self.pending.max(Some(kind));
+        // The popup previews the latest event of the highest pending kind.
+        if self.pending.is_none_or(|p| kind >= p) {
+            self.pending = Some(kind);
+            self.pending_preview = preview
+                .filter(|_| self.preview_enabled)
+                .map(desktop_notify::preview_snippet);
+        }
         true
     }
 
@@ -225,6 +292,7 @@ impl TerminalAlertState {
     fn clear_unread(&mut self) {
         self.unread = 0;
         self.pending = None;
+        self.pending_preview = None;
         self.test_pending = false;
     }
 
@@ -248,13 +316,16 @@ impl TerminalAlertState {
         if let Some(kind) = self.pending.take() {
             if self.should_ring(kind, now) {
                 self.last_attention = Some((now, kind));
-                self.sound_requested = Some(kind);
+                if self.sound_enabled {
+                    self.sound_requested = Some(kind);
+                }
                 out.write_all(BELL.as_bytes())?;
                 self.notify_desktop(out, kind)?;
                 wrote = true;
             }
         }
         self.test_pending = false;
+        self.pending_preview = None;
         if self.unread != self.shown_badge {
             // Raw OSC 0 rather than crossterm `SetTitle`, which may bypass `out` via WinAPI.
             write!(out, "\x1b]0;{}\x07", title_text(self.unread))?;
@@ -283,7 +354,7 @@ impl TerminalAlertState {
         let body = if self.test_pending {
             desktop_notify::TEST_BODY.to_string()
         } else {
-            desktop_notify::notification_body(kind, self.unread)
+            desktop_notify::notification_body(kind, self.unread, self.pending_preview.as_deref())
         };
         match self.desktop {
             DesktopChannel::Off => {}
@@ -664,5 +735,68 @@ mod tests {
         s.set_enabled(false);
         assert!(!s.request_test());
         assert_eq!(flushed(&mut s, Instant::now()), "");
+    }
+
+    #[test]
+    fn sound_switch_off_keeps_bell_but_requests_no_sound() {
+        let mut s = state();
+        s.set_focus(false);
+        s.set_sound_enabled(false);
+        let now = Instant::now();
+        s.record_event_at(LAUNCH + 1, AlertKind::TradeAction, now);
+        assert!(flushed(&mut s, now).starts_with(BELL));
+        assert!(s.take_sound_request().is_none());
+    }
+
+    #[test]
+    fn preview_is_dropped_unless_enabled() {
+        let mut s = unfocused_with(DesktopChannel::External);
+        s.record_event_with_preview(LAUNCH + 1, AlertKind::PeerChat, "secret text");
+        flushed(&mut s, Instant::now());
+        let (_, body) = s.take_desktop_request().expect("popup");
+        assert!(!body.contains("secret"));
+    }
+
+    #[test]
+    fn saved_preview_switch_applies_to_the_first_event() {
+        let mut s = unfocused_with(DesktopChannel::External);
+        let saved = crate::settings::Settings {
+            notification_desktop: true,
+            notification_preview: true,
+            ..crate::settings::Settings::default()
+        };
+        s.apply_settings(&saved);
+        s.record_event_with_preview(LAUNCH + 1, AlertKind::PeerChat, "first chat");
+        flushed(&mut s, Instant::now());
+        let (_, body) = s.take_desktop_request().expect("popup");
+        assert!(body.contains("first chat"), "{body}");
+    }
+
+    #[test]
+    fn preview_follows_latest_event_of_highest_kind() {
+        let mut s = unfocused_with(DesktopChannel::External);
+        s.set_preview_enabled(true);
+        s.record_event_with_preview(LAUNCH + 1, AlertKind::TradeAction, "pay-invoice");
+        s.record_event_with_preview(LAUNCH + 2, AlertKind::PeerChat, "hello");
+        flushed(&mut s, Instant::now());
+        let (kind, body) = s.take_desktop_request().expect("popup");
+        assert_eq!(kind, AlertKind::TradeAction);
+        assert!(body.contains("pay-invoice"), "{body}");
+        assert!(!body.contains("hello"), "{body}");
+    }
+
+    #[test]
+    fn preview_does_not_leak_into_the_next_alert() {
+        let mut s = unfocused_with(DesktopChannel::External);
+        s.set_preview_enabled(true);
+        let t0 = Instant::now();
+        s.record_event_with_preview(LAUNCH + 1, AlertKind::PeerChat, "first");
+        flushed(&mut s, t0);
+        s.take_desktop_request();
+        let t1 = t0 + Duration::from_secs(5);
+        s.record_event_at(LAUNCH + 2, AlertKind::PeerChat, t1);
+        flushed(&mut s, t1);
+        let (_, body) = s.take_desktop_request().expect("popup");
+        assert!(!body.contains("first"), "{body}");
     }
 }

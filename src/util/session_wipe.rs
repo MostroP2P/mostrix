@@ -765,6 +765,8 @@ ln_address = "user@domain.com"
             push_server_url: String::new(),
             notifications_enabled: true,
             notification_desktop: true,
+            notification_sound: true,
+            notification_preview: false,
             clipboard_osc52: false,
             trusted_dm_senders: vec![],
             watchdog_pubkey: String::new(),
