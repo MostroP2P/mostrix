@@ -1226,8 +1226,8 @@ async fn main() -> Result<(), anyhow::Error> {
         {
             log::debug!("Failed to write terminal alert: {e}");
         }
-        if app.terminal_alert.take_sound_request() {
-            crate::util::alert_sound::play_alert_sound();
+        if let Some(kind) = app.terminal_alert.take_sound_request() {
+            crate::util::alert_sound::play_alert_sound(kind);
         }
     }
 

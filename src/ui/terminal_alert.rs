@@ -9,6 +9,8 @@
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
+use mostro_core::message::Action;
+
 pub const APP_TITLE: &str = "Mostrix";
 /// xterm window op: save the current window title on the terminal's title stack.
 /// Terminals without a title stack ignore it.
@@ -20,6 +22,48 @@ const BELL: &str = "\x07";
 const ATTENTION_COOLDOWN: Duration = Duration::from_secs(3);
 /// Without focus reporting, recent keyboard/mouse input is the only presence signal.
 const IDLE_BEFORE_ALERT_WHEN_FOCUS_UNKNOWN: Duration = Duration::from_secs(30);
+
+/// What an alert is about. Variants are declared from lowest to highest
+/// priority, so `max` picks the one a coalesced burst should be presented as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AlertKind {
+    /// Kind-14 chat from the trade counterparty.
+    PeerChat,
+    /// Admin side: a new message in a dispute chat (buyer or seller).
+    DisputeChat,
+    /// User side: a new message from the solver in a dispute chat.
+    SolverChat,
+    /// Trade DM from Mostro that only reports progress.
+    TradeUpdate,
+    /// Admin side: an assistant (e.g. Serbero) handed off a dispute or failed to open it.
+    AssistantDm,
+    /// Trade DM from Mostro that asks the local user to act.
+    TradeAction,
+}
+
+impl AlertKind {
+    /// Classify a trade DM by its action alone. Covers the actions Mostro sends
+    /// only to the party that must act; role-dependent ones (e.g. `FiatSentOk`,
+    /// which only the seller acts on) are upgraded by the caller from the stored
+    /// trade row (`orders::local_user_must_act`).
+    pub fn from_trade_action(action: &Action) -> Self {
+        match action {
+            Action::AddInvoice
+            | Action::PayInvoice
+            | Action::PayBondInvoice
+            | Action::AddBondInvoice
+            | Action::HoldInvoicePaymentAccepted
+            | Action::CooperativeCancelInitiatedByPeer
+            | Action::DisputeInitiatedByPeer => Self::TradeAction,
+            _ => Self::TradeUpdate,
+        }
+    }
+
+    /// Urgent alerts break through the burst cooldown once (see [`TerminalAlertState::flush`]).
+    pub fn is_urgent(self) -> bool {
+        matches!(self, Self::TradeAction | Self::AssistantDm)
+    }
+}
 
 /// Terminal focus as reported by `FocusGained` / `FocusLost`.
 /// Stays `Unknown` until the first report (not every terminal/multiplexer sends them).
@@ -38,11 +82,12 @@ pub struct TerminalAlertState {
     focus: Focus,
     last_input: Option<Instant>,
     unread: usize,
-    /// Bell + sound owed for events since the last flush.
-    attention_pending: bool,
-    last_attention: Option<Instant>,
+    /// Highest-priority kind owed a bell + sound since the last flush.
+    pending: Option<AlertKind>,
+    /// When the bell last rang, and for what.
+    last_attention: Option<(Instant, AlertKind)>,
     /// Set by [`Self::flush`]; the main loop plays the sound (needs the async runtime).
-    sound_requested: bool,
+    sound_requested: Option<AlertKind>,
     /// Count currently rendered in the window title (0 = title untouched / restored).
     shown_badge: usize,
 }
@@ -55,9 +100,9 @@ impl TerminalAlertState {
             focus: Focus::Unknown,
             last_input: None,
             unread: 0,
-            attention_pending: false,
+            pending: None,
             last_attention: None,
-            sound_requested: false,
+            sound_requested: None,
             shown_badge: 0,
         }
     }
@@ -96,23 +141,23 @@ impl TerminalAlertState {
         self.clear_unread();
     }
 
-    /// Record a new event with rumor timestamp `event_ts`. Returns whether it alerted.
-    pub fn record_event(&mut self, event_ts: i64) -> bool {
-        self.record_event_at(event_ts, Instant::now())
+    /// Record a new `kind` event with rumor timestamp `event_ts`. Returns whether it alerted.
+    pub fn record_event(&mut self, event_ts: i64, kind: AlertKind) -> bool {
+        self.record_event_at(event_ts, kind, Instant::now())
     }
 
-    pub fn record_event_at(&mut self, event_ts: i64, now: Instant) -> bool {
+    pub fn record_event_at(&mut self, event_ts: i64, kind: AlertKind, now: Instant) -> bool {
         if !self.enabled || event_ts < self.launch_ts || self.user_is_present(now) {
             return false;
         }
         self.unread = self.unread.saturating_add(1);
-        self.attention_pending = true;
+        self.pending = self.pending.max(Some(kind));
         true
     }
 
-    /// True once per flushed alert; resets on read.
-    pub fn take_sound_request(&mut self) -> bool {
-        std::mem::take(&mut self.sound_requested)
+    /// The kind to play a sound for, once per flushed alert; resets on read.
+    pub fn take_sound_request(&mut self) -> Option<AlertKind> {
+        self.sound_requested.take()
     }
 
     fn user_is_present(&self, now: Instant) -> bool {
@@ -127,22 +172,33 @@ impl TerminalAlertState {
 
     fn clear_unread(&mut self) {
         self.unread = 0;
-        self.attention_pending = false;
+        self.pending = None;
+    }
+
+    /// Bursts ring once per [`ATTENTION_COOLDOWN`], except that an urgent kind
+    /// still rings when the bell inside the cooldown was for a non-urgent one
+    /// (a chat ping must not swallow an invoice request right after it).
+    fn should_ring(&self, kind: AlertKind, now: Instant) -> bool {
+        match self.last_attention {
+            None => true,
+            Some((t, last_kind)) => {
+                now.saturating_duration_since(t) >= ATTENTION_COOLDOWN
+                    || (kind.is_urgent() && !last_kind.is_urgent())
+            }
+        }
     }
 
     /// Write pending bell / title changes to `out` and arm [`Self::take_sound_request`].
     /// No-op when nothing changed.
     pub fn flush(&mut self, out: &mut impl Write, now: Instant) -> io::Result<()> {
         let mut wrote = false;
-        if std::mem::take(&mut self.attention_pending)
-            && self
-                .last_attention
-                .is_none_or(|t| now.saturating_duration_since(t) >= ATTENTION_COOLDOWN)
-        {
-            self.last_attention = Some(now);
-            self.sound_requested = true;
-            out.write_all(BELL.as_bytes())?;
-            wrote = true;
+        if let Some(kind) = self.pending.take() {
+            if self.should_ring(kind, now) {
+                self.last_attention = Some((now, kind));
+                self.sound_requested = Some(kind);
+                out.write_all(BELL.as_bytes())?;
+                wrote = true;
+            }
         }
         if self.unread != self.shown_badge {
             // Raw OSC 0 rather than crossterm `SetTitle`, which may bypass `out` via WinAPI.
@@ -197,9 +253,9 @@ mod tests {
     fn events_before_launch_are_historical() {
         let mut s = state();
         s.set_focus(false);
-        assert!(!s.record_event_at(LAUNCH - 1, Instant::now()));
+        assert!(!s.record_event_at(LAUNCH - 1, AlertKind::PeerChat, Instant::now()));
         assert_eq!(s.unread(), 0);
-        assert!(s.record_event_at(LAUNCH, Instant::now()));
+        assert!(s.record_event_at(LAUNCH, AlertKind::PeerChat, Instant::now()));
     }
 
     #[test]
@@ -207,24 +263,24 @@ mod tests {
         let mut s = state();
         s.set_focus(false);
         let now = Instant::now();
-        assert!(s.record_event_at(LAUNCH + 1, now));
-        assert!(s.record_event_at(LAUNCH + 2, now));
-        assert!(!s.take_sound_request(), "only armed by flush");
+        assert!(s.record_event_at(LAUNCH + 1, AlertKind::PeerChat, now));
+        assert!(s.record_event_at(LAUNCH + 2, AlertKind::PeerChat, now));
+        assert!(s.take_sound_request().is_none(), "only armed by flush");
         let out = flushed(&mut s, now);
         assert_eq!(out.matches(BELL).count(), 2, "bell + OSC title terminator");
         assert!(out.contains("(2) Mostrix"));
         assert!(!out.contains(POP_TITLE));
-        assert!(s.take_sound_request());
-        assert!(!s.take_sound_request());
+        assert!(s.take_sound_request().is_some());
+        assert!(s.take_sound_request().is_none());
     }
 
     #[test]
     fn focused_user_gets_no_alert() {
         let mut s = state();
         s.set_focus(true);
-        assert!(!s.record_event_at(LAUNCH + 1, Instant::now()));
+        assert!(!s.record_event_at(LAUNCH + 1, AlertKind::PeerChat, Instant::now()));
         assert_eq!(flushed(&mut s, Instant::now()), "");
-        assert!(!s.take_sound_request());
+        assert!(s.take_sound_request().is_none());
     }
 
     #[test]
@@ -233,14 +289,18 @@ mod tests {
         let t0 = Instant::now();
         assert_eq!(s.focus(), Focus::Unknown);
         s.note_input(t0);
-        assert!(!s.record_event_at(LAUNCH + 1, t0 + Duration::from_secs(5)));
-        assert!(s.record_event_at(LAUNCH + 1, t0 + Duration::from_secs(31)));
+        assert!(!s.record_event_at(LAUNCH + 1, AlertKind::PeerChat, t0 + Duration::from_secs(5)));
+        assert!(s.record_event_at(
+            LAUNCH + 1,
+            AlertKind::PeerChat,
+            t0 + Duration::from_secs(31)
+        ));
     }
 
     #[test]
     fn unknown_focus_without_any_input_alerts() {
         let mut s = state();
-        assert!(s.record_event_at(LAUNCH + 1, Instant::now()));
+        assert!(s.record_event_at(LAUNCH + 1, AlertKind::PeerChat, Instant::now()));
     }
 
     #[test]
@@ -248,7 +308,7 @@ mod tests {
         let mut s = state();
         s.set_focus(false);
         let now = Instant::now();
-        s.record_event_at(LAUNCH + 1, now);
+        s.record_event_at(LAUNCH + 1, AlertKind::PeerChat, now);
         flushed(&mut s, now);
 
         s.set_focus(true);
@@ -264,7 +324,7 @@ mod tests {
         let mut s = state();
         s.set_focus(false);
         let now = Instant::now();
-        s.record_event_at(LAUNCH + 1, now);
+        s.record_event_at(LAUNCH + 1, AlertKind::PeerChat, now);
         s.note_input(now);
         assert_eq!(s.unread(), 0);
         assert_eq!(flushed(&mut s, now), "");
@@ -275,19 +335,19 @@ mod tests {
         let mut s = state();
         s.set_focus(false);
         let t0 = Instant::now();
-        s.record_event_at(LAUNCH + 1, t0);
+        s.record_event_at(LAUNCH + 1, AlertKind::PeerChat, t0);
         assert!(flushed(&mut s, t0).starts_with(BELL));
-        assert!(s.take_sound_request());
+        assert!(s.take_sound_request().is_some());
 
         let t1 = t0 + Duration::from_secs(1);
-        s.record_event_at(LAUNCH + 2, t1);
+        s.record_event_at(LAUNCH + 2, AlertKind::PeerChat, t1);
         assert!(!flushed(&mut s, t1).starts_with(BELL));
-        assert!(!s.take_sound_request());
+        assert!(s.take_sound_request().is_none());
 
         let t2 = t0 + Duration::from_secs(4);
-        s.record_event_at(LAUNCH + 3, t2);
+        s.record_event_at(LAUNCH + 3, AlertKind::PeerChat, t2);
         assert!(flushed(&mut s, t2).starts_with(BELL));
-        assert!(s.take_sound_request());
+        assert!(s.take_sound_request().is_some());
     }
 
     #[test]
@@ -296,9 +356,9 @@ mod tests {
         s.set_enabled(false);
         s.set_focus(false);
         let now = Instant::now();
-        assert!(!s.record_event_at(LAUNCH + 1, now));
+        assert!(!s.record_event_at(LAUNCH + 1, AlertKind::PeerChat, now));
         assert_eq!(flushed(&mut s, now), "");
-        assert!(!s.take_sound_request());
+        assert!(s.take_sound_request().is_none());
     }
 
     #[test]
@@ -306,7 +366,7 @@ mod tests {
         let mut s = state();
         s.set_focus(false);
         let now = Instant::now();
-        s.record_event_at(LAUNCH + 1, now);
+        s.record_event_at(LAUNCH + 1, AlertKind::PeerChat, now);
         flushed(&mut s, now);
 
         s.set_enabled(false);
@@ -316,5 +376,86 @@ mod tests {
 
         s.set_enabled(true);
         assert_eq!(flushed(&mut s, now), "", "old count must not come back");
+    }
+
+    #[test]
+    fn trade_actions_needing_input_are_urgent() {
+        for action in [
+            Action::AddInvoice,
+            Action::PayInvoice,
+            Action::PayBondInvoice,
+            Action::AddBondInvoice,
+            Action::HoldInvoicePaymentAccepted,
+            Action::CooperativeCancelInitiatedByPeer,
+            Action::DisputeInitiatedByPeer,
+        ] {
+            assert_eq!(
+                AlertKind::from_trade_action(&action),
+                AlertKind::TradeAction
+            );
+        }
+        for action in [
+            Action::BuyerInvoiceAccepted,
+            Action::Released,
+            Action::Canceled,
+        ] {
+            assert_eq!(
+                AlertKind::from_trade_action(&action),
+                AlertKind::TradeUpdate
+            );
+        }
+        assert!(AlertKind::TradeAction.is_urgent());
+        assert!(AlertKind::AssistantDm.is_urgent());
+        assert!(!AlertKind::PeerChat.is_urgent());
+        assert!(!AlertKind::TradeUpdate.is_urgent());
+    }
+
+    #[test]
+    fn burst_requests_sound_for_highest_priority_kind() {
+        let mut s = state();
+        s.set_focus(false);
+        let now = Instant::now();
+        s.record_event_at(LAUNCH + 1, AlertKind::PeerChat, now);
+        s.record_event_at(LAUNCH + 2, AlertKind::TradeAction, now);
+        s.record_event_at(LAUNCH + 3, AlertKind::SolverChat, now);
+        flushed(&mut s, now);
+        assert_eq!(s.take_sound_request(), Some(AlertKind::TradeAction));
+    }
+
+    #[test]
+    fn urgent_event_breaks_cooldown_after_non_urgent_bell() {
+        let mut s = state();
+        s.set_focus(false);
+        let t0 = Instant::now();
+        s.record_event_at(LAUNCH + 1, AlertKind::PeerChat, t0);
+        flushed(&mut s, t0);
+        assert_eq!(s.take_sound_request(), Some(AlertKind::PeerChat));
+
+        let t1 = t0 + Duration::from_secs(1);
+        s.record_event_at(LAUNCH + 2, AlertKind::TradeAction, t1);
+        assert!(flushed(&mut s, t1).starts_with(BELL));
+        assert_eq!(s.take_sound_request(), Some(AlertKind::TradeAction));
+
+        // A second urgent event inside the cooldown is coalesced as usual.
+        let t2 = t1 + Duration::from_secs(1);
+        s.record_event_at(LAUNCH + 3, AlertKind::AssistantDm, t2);
+        assert!(!flushed(&mut s, t2).starts_with(BELL));
+        assert!(s.take_sound_request().is_none());
+    }
+
+    #[test]
+    fn non_urgent_event_respects_cooldown_after_urgent_bell() {
+        let mut s = state();
+        s.set_focus(false);
+        let t0 = Instant::now();
+        s.record_event_at(LAUNCH + 1, AlertKind::TradeAction, t0);
+        flushed(&mut s, t0);
+        s.take_sound_request();
+
+        let t1 = t0 + Duration::from_secs(1);
+        s.record_event_at(LAUNCH + 2, AlertKind::PeerChat, t1);
+        assert!(!flushed(&mut s, t1).starts_with(BELL));
+        assert!(s.take_sound_request().is_none());
+        assert_eq!(s.unread(), 2, "badge still counts it");
     }
 }

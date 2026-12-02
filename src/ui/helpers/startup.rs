@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use super::order_chat_projection::order_chat_list_item_from_db_order;
 use crate::models::{AdminDispute, Order, User};
+use crate::ui::terminal_alert::AlertKind;
 use crate::ui::{
     AdminChatLastSeen, AdminChatUpdate, AppState, ChatParty, DecodedChatMessage,
     DisputeChatMessage, MessageNotification, OperationResult, OrderChatLastSeen,
@@ -1343,7 +1344,11 @@ pub fn apply_user_order_chat_updates(app: &mut AppState, updates: Vec<crate::ui:
             }
             messages_vec.push(msg);
             if from_other_party {
-                app.terminal_alert.record_event(ts);
+                let kind = match update.channel {
+                    UserChatChannel::Peer => AlertKind::PeerChat,
+                    UserChatChannel::Solver => AlertKind::SolverChat,
+                };
+                app.terminal_alert.record_event(ts, kind);
             }
             if ts > max_ts {
                 max_ts = ts;
@@ -1535,7 +1540,7 @@ pub async fn apply_admin_chat_updates(
             }
             let _ = remember_dispute_chat_inner_id(&dispute_key, party, &inner_id);
             messages_vec.push(msg);
-            app.terminal_alert.record_event(ts);
+            app.terminal_alert.record_event(ts, AlertKind::DisputeChat);
             if ts > max_ts {
                 max_ts = ts;
             }
