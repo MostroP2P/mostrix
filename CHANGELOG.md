@@ -21,48 +21,58 @@ gpg: Good signature from "Arkanoider <github.913zc@simplelogin.com>" [ultimate]
 That will verify the signature of the manifest file, which ensures integrity and authenticity of the archive you've downloaded locally containing the binaries. Next, depending on your operating system, you should then re-compute the sha256 hash of the archive with `shasum -a 256 <filename>`, compare it with the corresponding one in the manifest file, and ensure they match exactly.
 
 
-## What's Changed in 0.3.8
+## What's Changed in 0.3.9
 
 ### 🚀 Features
 
 
-* extend OSC 52 fallback to shortcuts by [@arkanoider](https://github.com/arkanoider)
-* expose order book sorting controls by [@ca-ruz](https://github.com/ca-ruz)
-* add order book sorting state by [@ca-ruz](https://github.com/ca-ruz)
+* Windows desktop notifications via toast by [@arkanoider](https://github.com/arkanoider)
+* Desktop Popups toggle in the Settings tab by [@arkanoider](https://github.com/arkanoider)
+* desktop notifications with Mostrix icon by [@arkanoider](https://github.com/arkanoider)
+* support pending-settle bond state by [@arkanoider](https://github.com/arkanoider)
+* Background Alerts submenu with sound, desktop and preview switches by [@arkanoider](https://github.com/arkanoider)
+* desktop notifications with Mostrix icon by [@arkanoider](https://github.com/arkanoider)
+* typed out-of-focus alerts with per-priority sounds by [@arkanoider](https://github.com/arkanoider)
+* check the escrow before resolving a dispute by [@arkanoider](https://github.com/arkanoider)
+* show the real order state of a dispute by [@arkanoider](https://github.com/arkanoider)
+* add admin-order-info request by [@arkanoider](https://github.com/arkanoider)
 
 ### 🐛 Bug Fixes
 
 
-* keep OSC 52 invoice feedback unconfirmed by [@arkanoider](https://github.com/arkanoider)
-* keep OSC 52 off seeds and Shared keys by [@arkanoider](https://github.com/arkanoider)
-* keep selection and Tab on sort apply by [@arkanoider](https://github.com/arkanoider)
-* show sort summary on compact orders view by [@ca-ruz](https://github.com/ca-ruz)
-* reject ambiguous Shared key input in Observer by [@grunch](https://github.com/grunch)
-* accept labeled Shared key paste in Observer by [@grunch](https://github.com/grunch)
-* drop Orders filter hints from status bar by [@arkanoider](https://github.com/arkanoider)
+* complete bidi filter and escape Linux notification body by [@arkanoider](https://github.com/arkanoider)
+* drop U+FFFE / U+FFFF from Windows toast text by [@arkanoider](https://github.com/arkanoider)
+* address ermeme review on #231 by [@arkanoider](https://github.com/arkanoider)
+* review nits on the alerts submenu by [@arkanoider](https://github.com/arkanoider)
+* address CodeRabbit review on #229 by [@arkanoider](https://github.com/arkanoider)
+* distinct silent kitty toasts and privacy-safe desktop default by [@arkanoider](https://github.com/arkanoider)
+* role-aware urgent sound for trade DMs by [@arkanoider](https://github.com/arkanoider)
+* clarify pending-settle bond warning by [@arkanoider](https://github.com/arkanoider)
+* flag in-flight payouts on admin terminal statuses by [@arkanoider](https://github.com/arkanoider)
+* drop Shift+U on Disputes Pending by [@arkanoider](https://github.com/arkanoider)
+* close the remaining false-green Mostro checks by [@arkanoider](https://github.com/arkanoider)
+* never show a green Mostro check for unverified states by [@arkanoider](https://github.com/arkanoider)
 
 ### 💼 Other
 
 
-* feat(ui): extend OSC 52 fallback to clipboard shortcuts by [@arkanoider](https://github.com/arkanoider) in [#224](https://github.com/MostroP2P/mostrix/pull/224)
-* Feat(ui): add order book sorting controls by [@arkanoider](https://github.com/arkanoider) in [#222](https://github.com/MostroP2P/mostrix/pull/222)
-* fix: accept labeled Shared key paste in Observer by [@grunch](https://github.com/grunch) in [#223](https://github.com/MostroP2P/mostrix/pull/223)
+* feat(alerts): Background Alerts submenu with sound, desktop and preview switches by [@arkanoider](https://github.com/arkanoider) in [#231](https://github.com/MostroP2P/mostrix/pull/231)
+* Merge origin/main into feat/notification-settings by [@arkanoider](https://github.com/arkanoider)
+* feat(alerts): desktop notifications with Mostrix icon by [@arkanoider](https://github.com/arkanoider) in [#229](https://github.com/MostroP2P/mostrix/pull/229)
+* feat(alerts): typed out-of-focus alerts with per-priority sounds by [@arkanoider](https://github.com/arkanoider) in [#228](https://github.com/MostroP2P/mostrix/pull/228)
+* feat: support pending-settle bond state by [@arkanoider](https://github.com/arkanoider) in [#227](https://github.com/MostroP2P/mostrix/pull/227)
+* feat(admin): support admin-order-info (real order state) by [@arkanoider](https://github.com/arkanoider) in [#226](https://github.com/MostroP2P/mostrix/pull/226)
+* chore(deps): bump rustls to 0.23.46 by [@arkanoider](https://github.com/arkanoider) in [#225](https://github.com/MostroP2P/mostrix/pull/225)
 
 ### 📚 Documentation
 
 
-* clarify order-ID copy is Ctrl+K then I by [@arkanoider](https://github.com/arkanoider)
-
-### 🧪 Testing
-
-
-* cover order book sorting by [@ca-ruz](https://github.com/ca-ruz)
+* drop references to the gitignored .cursor rules by [@arkanoider](https://github.com/arkanoider)
+* document admin-order-info and the sqlx 0.9 SQL rules by [@arkanoider](https://github.com/arkanoider)
 
 ## Contributors
-* [@arkanoider](https://github.com/arkanoider) made their contribution in [#224](https://github.com/MostroP2P/mostrix/pull/224)
-* [@grunch](https://github.com/grunch) made their contribution in [#223](https://github.com/MostroP2P/mostrix/pull/223)
-* [@ca-ruz](https://github.com/ca-ruz) made their contribution
+* [@arkanoider](https://github.com/arkanoider) made their contribution in [#231](https://github.com/MostroP2P/mostrix/pull/231)
 
-**Full Changelog**: https://github.com/MostroP2P/mostrix/compare/v0.3.7...0.3.8
+**Full Changelog**: https://github.com/MostroP2P/mostrix/compare/v0.3.8...0.3.9
 
 <!-- generated by git-cliff -->
