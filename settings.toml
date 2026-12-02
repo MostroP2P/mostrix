@@ -48,7 +48,9 @@ notifications_enabled = true
 # action", "New message from your counterparty", ...). Never includes amounts,
 # invoices or chat text. Uses the terminal's own notifications on kitty, foot,
 # WezTerm, Ghostty and iTerm2, otherwise notify-send (Linux) / osascript (macOS).
-# Settings -> Background Alerts -> Test Notification checks that it works.
+# Settings -> Background Alerts -> Test Notification checks that it works, and
+# Desktop Notification in the same submenu toggles it. If this key is missing
+# (configs from older versions), desktop popups stay off until turned on there.
 notification_desktop = true
 
 # Mostrix's own alert sound: a distinct sound for "action required", trade

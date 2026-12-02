@@ -45,7 +45,12 @@ pub struct Settings {
     pub notifications_enabled: bool,
     /// Desktop popup (text + icon, no trade data) for each out-of-focus alert,
     /// on top of bell / badge / sound. Only applies while `notifications_enabled`.
-    #[serde(default = "default_notifications_enabled")]
+    /// A missing key is `false`: popups can reach notification history and the
+    /// lock screen, so configs written before this setting existed stay opted out
+    /// (the shipped template opts new installs in). Toggled from Settings →
+    /// Background Alerts → Desktop Notification, which also writes the key into
+    /// older configs.
+    #[serde(default)]
     pub notification_desktop: bool,
     /// Mostrix's own alert sound (per-priority); the terminal bell is unaffected.
     #[serde(default = "default_notifications_enabled")]
@@ -110,7 +115,7 @@ impl Default for Settings {
             blossom_servers: Vec::new(),
             push_server_url: default_push_server_url(),
             notifications_enabled: default_notifications_enabled(),
-            notification_desktop: default_notifications_enabled(),
+            notification_desktop: false,
             notification_sound: default_notifications_enabled(),
             notification_preview: false,
             clipboard_osc52: false,
@@ -554,7 +559,10 @@ currencies_filter = []
 "#;
         let parsed: Settings = toml::from_str(toml_missing_key).expect("toml parse");
         assert!(parsed.notifications_enabled);
-        assert!(parsed.notification_desktop);
+        assert!(
+            !parsed.notification_desktop,
+            "upgrades must not silently enable lock-screen-visible popups"
+        );
         assert!(parsed.notification_sound);
         assert!(!parsed.notification_preview, "preview is opt-in");
     }
@@ -607,12 +615,12 @@ currencies_filter = []
     #[test]
     fn desktop_notification_flag_round_trips_through_save_format() {
         let settings = Settings {
-            notification_desktop: false,
+            notification_desktop: true,
             ..Settings::default()
         };
         let serialized = toml::to_string_pretty(&settings).expect("serialize");
         let parsed: Settings = toml::from_str(&serialized).expect("reparse");
-        assert!(!parsed.notification_desktop);
+        assert!(parsed.notification_desktop);
         assert!(parsed.notifications_enabled);
     }
 
