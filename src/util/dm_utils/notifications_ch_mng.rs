@@ -2,8 +2,9 @@
 use crate::settings::load_settings_from_disk;
 use crate::ui::orders::BuyerInvoicePreference;
 use crate::ui::orders::{
-    invoice_popup_allowed_for_order_status, local_user_must_act_on_invoice_popup,
-    order_message_to_notification, order_message_to_waiting_notification, OrderMessage,
+    invoice_popup_allowed_for_order_status, local_user_must_act,
+    local_user_must_act_on_invoice_popup, order_message_to_notification,
+    order_message_to_waiting_notification, OrderMessage,
 };
 use crate::ui::terminal_alert::AlertKind;
 use crate::ui::{AppState, InvoiceInputState, MessageNotification, UiMode};
@@ -357,13 +358,37 @@ fn is_below_startup_floor(notification: &MessageNotification, app: &AppState) ->
         .is_some_and(|floor| notification.timestamp <= *floor)
 }
 
+/// Alert kind for a trade DM: the action-only classification, upgraded to
+/// [`AlertKind::TradeAction`] when the stored trade row says the local user must
+/// act (role-dependent steps such as the seller's release after `FiatSentOk`).
+fn trade_alert_kind(notification: &MessageNotification, app: &AppState) -> AlertKind {
+    let by_action = AlertKind::from_trade_action(&notification.action);
+    if by_action == AlertKind::TradeAction {
+        return by_action;
+    }
+    let Some(order_id) = notification.order_id else {
+        return by_action;
+    };
+    let Ok(messages) = app.messages.lock() else {
+        return by_action;
+    };
+    let must_act = messages
+        .iter()
+        .find(|m| m.order_id == Some(order_id))
+        .is_some_and(|row| local_user_must_act(row, &notification.action));
+    if must_act {
+        AlertKind::TradeAction
+    } else {
+        by_action
+    }
+}
+
 /// Handle message notification from the notification channel
 pub fn handle_message_notification(notification: MessageNotification, app: &mut AppState) {
     if !is_below_startup_floor(&notification, app) {
-        app.terminal_alert.record_event(
-            notification.timestamp,
-            AlertKind::from_trade_action(&notification.action),
-        );
+        let kind = trade_alert_kind(&notification, app);
+        app.terminal_alert
+            .record_event(notification.timestamp, kind);
     }
 
     if let Some(order_id) = notification.order_id {
@@ -436,6 +461,7 @@ pub fn handle_message_notification(notification: MessageNotification, app: &mut 
 mod tests {
     use super::handle_message_notification;
     use crate::ui::orders::OrderMessage;
+    use crate::ui::terminal_alert::AlertKind;
     use crate::ui::{AppState, MessageNotification, OrderChatStaticHeader, UiMode, UserRole};
     use mostro_core::prelude::{Action, Kind, Message, Payload, PaymentFailedInfo, Status};
     use nostr_sdk::prelude::Keys;
@@ -858,6 +884,46 @@ mod tests {
         );
 
         assert_eq!(app.terminal_alert.unread(), 0);
+    }
+
+    /// Sound kind for an unfocused `fiat-sent-ok` on a stored `kind` / `is_mine` trade.
+    fn fiat_sent_ok_alert_kind(kind: Kind, is_mine: bool) -> Option<AlertKind> {
+        let order_id = Uuid::new_v4();
+        let mut app = AppState::new(UserRole::User);
+        app.terminal_alert.set_focus(false);
+        let mut row = payment_failed_row(order_id, kind, is_mine);
+        row.message = Message::new_order(Some(order_id), None, None, Action::FiatSentOk, None);
+        row.order_status = Some(Status::FiatSent);
+        app.messages.lock().unwrap().push(row);
+        let mut n = notification(order_id, Action::FiatSentOk, None, None);
+        n.timestamp = fresh_ts();
+
+        handle_message_notification(n, &mut app);
+        app.terminal_alert
+            .flush(&mut Vec::new(), std::time::Instant::now())
+            .unwrap();
+        app.terminal_alert.take_sound_request()
+    }
+
+    #[test]
+    fn fiat_sent_ok_is_urgent_for_seller_who_must_release() {
+        // Buy listing + taker => seller; Sell listing + maker => seller.
+        assert_eq!(
+            fiat_sent_ok_alert_kind(Kind::Buy, false),
+            Some(AlertKind::TradeAction)
+        );
+        assert_eq!(
+            fiat_sent_ok_alert_kind(Kind::Sell, true),
+            Some(AlertKind::TradeAction)
+        );
+    }
+
+    #[test]
+    fn fiat_sent_ok_is_an_update_for_buyer() {
+        assert_eq!(
+            fiat_sent_ok_alert_kind(Kind::Buy, true),
+            Some(AlertKind::TradeUpdate)
+        );
     }
 
     #[test]

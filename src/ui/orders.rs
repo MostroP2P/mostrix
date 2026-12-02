@@ -1748,6 +1748,12 @@ fn actionable_next_step(msg: &OrderMessage, action: &Action) -> Option<&'static 
     }
 }
 
+/// Whether the Messages tab shows `action` as a step the local user must take
+/// (same role-aware rule as the status card's next-step copy).
+pub fn local_user_must_act(msg: &OrderMessage, action: &Action) -> bool {
+    actionable_next_step(msg, action).is_some()
+}
+
 /// Book order kind for sidebar: prefer persisted [`OrderMessage::order_kind`], then payload,
 /// then take-action hints when the listing side is implied (`take-sell` → sell listing, etc.).
 pub fn message_order_kind_label(msg: &OrderMessage) -> &'static str {

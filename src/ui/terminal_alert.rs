@@ -42,8 +42,10 @@ pub enum AlertKind {
 }
 
 impl AlertKind {
-    /// Classify a trade DM by its action. Mostro addresses these only to the
-    /// party concerned, so the action alone tells whether the user must act.
+    /// Classify a trade DM by its action alone. Covers the actions Mostro sends
+    /// only to the party that must act; role-dependent ones (e.g. `FiatSentOk`,
+    /// which only the seller acts on) are upgraded by the caller from the stored
+    /// trade row (`orders::local_user_must_act`).
     pub fn from_trade_action(action: &Action) -> Self {
         match action {
             Action::AddInvoice

@@ -163,6 +163,7 @@ pub fn play_alert_sound(kind: AlertKind) {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
     fn sound(name: &str) -> String {
         format!("{FREEDESKTOP_DIR}/{name}")
     }
