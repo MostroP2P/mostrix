@@ -287,8 +287,8 @@ pub fn render_settings_tab(
         .skip(offset)
         .take(visible_rows)
         .map(|(i, (action, label))| {
-            let row_idx = offset + i;
-            let style = if row_idx == selected_option {
+            // `enumerate` runs before `skip`, so `i` is already the absolute row index.
+            let style = if i == selected_option {
                 Style::default()
                     .fg(PRIMARY_COLOR)
                     .add_modifier(Modifier::BOLD)
@@ -514,6 +514,39 @@ mod tests {
             .unwrap();
         let buf = terminal.backend().buffer();
         assert!(buffer_contains(buf, "Import Seed Words"));
+    }
+
+    #[test]
+    fn scrolled_list_highlights_the_selected_row() {
+        let last = USER_SETTINGS_OPTIONS_COUNT - 1;
+        let mut terminal = Terminal::new(TestBackend::new(80, 10)).unwrap();
+        terminal
+            .draw(|f| render_settings_tab(f, f.area(), UserRole::User, last, true, true))
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        let bold_rows: Vec<String> = (0..buf.area.height)
+            .filter_map(|y| {
+                let line: String = (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect();
+                let highlighted = (0..buf.area.width).any(|x| {
+                    let c = &buf[(x, y)];
+                    c.fg == PRIMARY_COLOR
+                        && c.modifier.contains(Modifier::BOLD)
+                        && c.symbol().chars().all(char::is_alphanumeric)
+                });
+                (highlighted && line.contains(USER_SETTINGS[last].1)).then_some(line)
+            })
+            .collect();
+        assert_eq!(bold_rows.len(), 1, "selected last row must be highlighted");
+        let previous = USER_SETTINGS[last - 1].1;
+        let prev_highlighted = (0..buf.area.height).any(|y| {
+            let line: String = (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect();
+            line.contains(previous)
+                && (0..buf.area.width).any(|x| buf[(x, y)].modifier.contains(Modifier::BOLD))
+        });
+        assert!(
+            !prev_highlighted,
+            "row above the selection must not be highlighted"
+        );
     }
 
     #[test]

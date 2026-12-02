@@ -334,15 +334,17 @@ pub fn toggle_desktop_notifications(app: &mut AppState) -> Result<(), String> {
 fn test_notification_message(desktop_enabled: bool, channel: DesktopChannel) -> String {
     let desktop = match (desktop_enabled, channel) {
         (false, _) => "desktop popups are off (turn on Settings -> Desktop Popups)",
-        (true, DesktopChannel::Osc(_)) => "desktop notification sent through the terminal",
+        (true, DesktopChannel::Osc(_)) => {
+            "desktop notification handed to the terminal (some terminals hide it while this window is focused)"
+        }
         (true, DesktopChannel::External) => {
-            "desktop notification sent with notify-send / osascript (install libnotify if none appears)"
+            "desktop notification requested via notify-send / osascript (install libnotify if none appears)"
         }
         (true, DesktopChannel::Off) => {
             "no desktop notification: this terminal has no known notification support over SSH / on Windows"
         }
     };
-    format!("Test alert sent: bell, sound and {desktop}.")
+    format!("Test alert triggered: bell, sound and {desktop}.")
 }
 
 /// Settings → Test Notification: fire every alert channel once on the next flush.
