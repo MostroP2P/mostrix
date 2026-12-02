@@ -196,6 +196,16 @@ impl TerminalAlertState {
         }
     }
 
+    /// Mirror every alert switch from `settings`. Called at startup before any
+    /// listener can deliver an event (the preview snippet is decided when the
+    /// event is recorded) and again each frame to follow on-disk edits.
+    pub fn apply_settings(&mut self, settings: &crate::settings::Settings) {
+        self.set_enabled(settings.notifications_enabled);
+        self.set_desktop_enabled(settings.notification_desktop);
+        self.set_sound_enabled(settings.notification_sound);
+        self.set_preview_enabled(settings.notification_preview);
+    }
+
     pub fn enabled(&self) -> bool {
         self.enabled
     }
@@ -745,6 +755,21 @@ mod tests {
         flushed(&mut s, Instant::now());
         let (_, body) = s.take_desktop_request().expect("popup");
         assert!(!body.contains("secret"));
+    }
+
+    #[test]
+    fn saved_preview_switch_applies_to_the_first_event() {
+        let mut s = unfocused_with(DesktopChannel::External);
+        let saved = crate::settings::Settings {
+            notification_desktop: true,
+            notification_preview: true,
+            ..crate::settings::Settings::default()
+        };
+        s.apply_settings(&saved);
+        s.record_event_with_preview(LAUNCH + 1, AlertKind::PeerChat, "first chat");
+        flushed(&mut s, Instant::now());
+        let (_, body) = s.take_desktop_request().expect("popup");
+        assert!(body.contains("first chat"), "{body}");
     }
 
     #[test]

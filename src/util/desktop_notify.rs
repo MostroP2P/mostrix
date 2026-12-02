@@ -87,9 +87,32 @@ pub fn detect_channel_from_env() -> DesktopChannel {
 /// Longest preview snippet, in characters.
 const PREVIEW_MAX_CHARS: usize = 100;
 
+/// Bidi controls, zero-width characters and the BOM.
+fn is_unsafe_format_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}'
+    )
+}
+
 /// One-line, length-capped snippet of an event for the popup body.
+///
+/// The text is remote-controlled (chat), so control characters (NUL makes
+/// `Command::arg` fail, which would suppress the popup) and bidi / zero-width
+/// formatting characters (which can disguise the text) are turned into spaces
+/// before whitespace is collapsed and the cap applied.
 pub fn preview_snippet(text: &str) -> String {
-    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cleaned: String = text
+        .chars()
+        .map(|c| {
+            if c.is_control() || is_unsafe_format_char(c) {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let flat = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() <= PREVIEW_MAX_CHARS {
         return flat;
     }
@@ -438,6 +461,16 @@ mod tests {
         let snippet = preview_snippet(&long);
         assert_eq!(snippet.chars().count(), PREVIEW_MAX_CHARS);
         assert!(snippet.ends_with('…'));
+    }
+
+    #[test]
+    fn preview_snippet_strips_controls_and_bidi_overrides() {
+        // A NUL would make `Command::arg` fail and suppress the popup.
+        let snippet = preview_snippet("pay\0me\x1b[31m now\u{202E}gnp.exe\u{200B}!");
+        assert_eq!(snippet, "pay me [31m now gnp.exe !");
+        assert!(snippet
+            .chars()
+            .all(|c| !c.is_control() && !is_unsafe_format_char(c)));
     }
 
     #[test]

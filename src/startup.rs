@@ -124,6 +124,8 @@ pub async fn run_post_terminal_startup(
     );
 
     let mut app = AppState::new(input.user_role);
+    // Before the listeners start: the first queued event must see the saved switches.
+    app.terminal_alert.apply_settings(input.settings);
     if input.did_generate_new_settings_file {
         match User::get(input.pool).await {
             Ok(user) => {

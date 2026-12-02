@@ -45,8 +45,9 @@ push_server_url = "https://mostro-push-server.fly.dev"
 notifications_enabled = true
 
 # Desktop notification popup for each background alert ("A trade needs your
-# action", "New message from your counterparty", ...). Never includes amounts,
-# invoices or chat text. Uses the terminal's own notifications on kitty, foot,
+# action", "New message from your counterparty", ...). Includes no amounts,
+# invoices or chat text unless notification_preview (below) is turned on.
+# Uses the terminal's own notifications on kitty, foot,
 # WezTerm, Ghostty and iTerm2, otherwise notify-send (Linux) / osascript (macOS) /
 # a Windows toast via powershell.exe.
 # Settings -> Background Alerts -> Test Notification checks that it works, and
