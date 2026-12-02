@@ -190,11 +190,12 @@ const WINDOWS_TOAST_APP_ID: &str =
 /// XML text with every character outside a small safe set written as a
 /// numeric character reference. The result has no quote of any kind (incl.
 /// PowerShell's Unicode quotes), so it is inert inside a single-quoted
-/// PowerShell string as well as in XML. Control characters are dropped (XML
-/// 1.0 cannot carry them).
+/// PowerShell string as well as in XML. Control characters and the
+/// noncharacters U+FFFE / U+FFFF are dropped (XML 1.0 cannot carry them, even
+/// as references, and `LoadXml` would reject the whole toast).
 fn xml_inert(text: &str) -> String {
     text.chars()
-        .filter(|c| !c.is_control())
+        .filter(|c| !c.is_control() && !matches!(c, '\u{FFFE}' | '\u{FFFF}'))
         .map(|c| {
             if c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | ',' | ':' | '(' | ')' | '-') {
                 c.to_string()
@@ -555,6 +556,11 @@ mod tests {
         assert_eq!(
             inert,
             "a&#39;b&#8217;c&#34;&#60;x&#62;&#38;&#36;(calc)&#96;d"
+        );
+        // Noncharacters XML 1.0 rejects even as references; other Unicode is kept.
+        assert_eq!(
+            xml_inert("a\u{FFFE}b\u{FFFF}c\u{FFFD}é"),
+            "abc&#65533;&#233;"
         );
     }
 
