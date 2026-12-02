@@ -8,8 +8,9 @@
 //! - **External**: elsewhere, a local `notify-send` (with the Mostrix icon) or
 //!   `osascript`, spawned fire-and-forget like [`crate::util::alert_sound`].
 //!
-//! The text never contains trade data (amounts, invoices, chat content): it can
-//! end up in a notification history or on a locked screen.
+//! Without Message Preview the text never contains trade data (amounts,
+//! invoices, chat content): it can end up in a notification history or on a
+//! locked screen. Preview (`notification_preview`, opt-in) adds a short snippet.
 
 use std::path::PathBuf;
 use std::process::Stdio;

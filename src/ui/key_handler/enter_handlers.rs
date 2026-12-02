@@ -1110,10 +1110,6 @@ fn watchdog_linked_message(outcome: crate::util::watchdog::LinkOutcome) -> Strin
     message
 }
 
-/// Handle Enter key for settings-related modes (Mostro pubkey, relay, currency, etc.).
-///
-/// Mostro pubkey input accepts npub or hex; [`normalize_mostro_pubkey`] converts to hex
-/// before the confirmation dialog so settings persistence stays hex-encoded.
 /// Enter in the Background Alerts submenu: flip the selected switch (staying in
 /// the submenu) or run the test.
 fn handle_enter_alert_settings(app: &mut AppState, selected: usize) {
@@ -1135,6 +1131,10 @@ fn handle_enter_alert_settings(app: &mut AppState, selected: usize) {
     };
 }
 
+/// Handle Enter key for settings-related modes (Mostro pubkey, relay, currency, etc.).
+///
+/// Mostro pubkey input accepts npub or hex; [`normalize_mostro_pubkey`] converts to hex
+/// before the confirmation dialog so settings persistence stays hex-encoded.
 fn handle_enter_settings_mode(
     app: &mut AppState,
     mode: UiMode,
