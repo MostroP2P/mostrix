@@ -101,6 +101,8 @@ pub struct TerminalAlertState {
     /// Set by [`Self::flush`] on the [`DesktopChannel::External`] route; the main
     /// loop spawns the notifier (needs the async runtime).
     desktop_requested: Option<(AlertKind, String)>,
+    /// Sequence number for kitty notification ids (`mostrix-<pid>-<n>`).
+    desktop_seq: u64,
 }
 
 impl TerminalAlertState {
@@ -119,6 +121,7 @@ impl TerminalAlertState {
             desktop_enabled: true,
             test_pending: false,
             desktop_requested: None,
+            desktop_seq: 0,
         }
     }
 
@@ -285,7 +288,15 @@ impl TerminalAlertState {
         match self.desktop {
             DesktopChannel::Off => {}
             DesktopChannel::Osc(flavor) => {
-                let seq = desktop_notify::osc_sequence(flavor, NOTIFICATION_TITLE, &body);
+                self.desktop_seq += 1;
+                let id = format!("mostrix-{}-{}", std::process::id(), self.desktop_seq);
+                let seq = desktop_notify::osc_sequence(
+                    flavor,
+                    NOTIFICATION_TITLE,
+                    &body,
+                    &id,
+                    kind.is_urgent(),
+                );
                 out.write_all(seq.as_bytes())?;
             }
             DesktopChannel::External => self.desktop_requested = Some((kind, body)),
@@ -554,6 +565,28 @@ mod tests {
             "{BELL}\x1b]777;notify;Mostrix;A trade needs your action\x07"
         )));
         assert!(s.take_desktop_request().is_none());
+    }
+
+    #[test]
+    fn each_kitty_toast_gets_a_fresh_id() {
+        let mut s = unfocused_with(DesktopChannel::Osc(OscFlavor::Osc99));
+        let t0 = Instant::now();
+        s.record_event_at(LAUNCH + 1, AlertKind::PeerChat, t0);
+        let first = flushed(&mut s, t0);
+        // Urgent right after a chat breaks the cooldown: it must be a new toast.
+        s.record_event_at(LAUNCH + 2, AlertKind::TradeAction, t0);
+        let second = flushed(&mut s, t0);
+        let id = |out: &str| {
+            out.split("]99;i=")
+                .nth(1)
+                .unwrap()
+                .split(':')
+                .next()
+                .unwrap()
+                .to_string()
+        };
+        assert_ne!(id(&first), id(&second));
+        assert!(second.contains(":u=2:"));
     }
 
     #[test]

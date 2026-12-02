@@ -110,15 +110,24 @@ fn sanitize(text: &str) -> String {
         .collect()
 }
 
+/// Base64 of `silent` for kitty's `s` key: the toast must not add the OS
+/// notification sound on top of Mostrix's own tiered sound.
+const OSC99_SILENT: &str = "c2lsZW50";
+
 /// Escape sequence that shows a notification with `title` and `body`.
-pub fn osc_sequence(flavor: OscFlavor, title: &str, body: &str) -> String {
+///
+/// `id` (kitty only) must be unique per notification: kitty replaces a still
+/// visible toast that has the same id. `urgent` sets kitty's critical urgency;
+/// the other escapes have no urgency field.
+pub fn osc_sequence(flavor: OscFlavor, title: &str, body: &str, id: &str, urgent: bool) -> String {
     let (title, body) = (sanitize(title), sanitize(body));
     match flavor {
         OscFlavor::Osc9 => format!("\x1b]9;{title}: {body}\x07"),
         OscFlavor::Osc777 => format!("\x1b]777;notify;{title};{body}\x07"),
         // Two chunks with the same id: title (d=0: more follows), then body.
         OscFlavor::Osc99 => {
-            format!("\x1b]99;i=mostrix:d=0;{title}\x1b\\\x1b]99;i=mostrix:d=1:p=body;{body}\x1b\\")
+            let meta = format!("i={id}:u={}:s={OSC99_SILENT}", if urgent { 2 } else { 1 });
+            format!("\x1b]99;{meta}:d=0;{title}\x1b\\\x1b]99;{meta}:d=1:p=body;{body}\x1b\\")
         }
     }
 }
@@ -318,22 +327,29 @@ mod tests {
     #[test]
     fn osc_sequences_are_well_formed() {
         assert_eq!(
-            osc_sequence(OscFlavor::Osc777, "Mostrix", "Hi"),
+            osc_sequence(OscFlavor::Osc777, "Mostrix", "Hi", "x", true),
             "\x1b]777;notify;Mostrix;Hi\x07"
         );
         assert_eq!(
-            osc_sequence(OscFlavor::Osc9, "Mostrix", "Hi"),
+            osc_sequence(OscFlavor::Osc9, "Mostrix", "Hi", "x", true),
             "\x1b]9;Mostrix: Hi\x07"
         );
         assert_eq!(
-            osc_sequence(OscFlavor::Osc99, "Mostrix", "Hi"),
-            "\x1b]99;i=mostrix:d=0;Mostrix\x1b\\\x1b]99;i=mostrix:d=1:p=body;Hi\x1b\\"
+            osc_sequence(OscFlavor::Osc99, "Mostrix", "Hi", "mostrix-7-1", false),
+            "\x1b]99;i=mostrix-7-1:u=1:s=c2lsZW50:d=0;Mostrix\x1b\\\
+             \x1b]99;i=mostrix-7-1:u=1:s=c2lsZW50:d=1:p=body;Hi\x1b\\"
         );
     }
 
     #[test]
+    fn kitty_urgent_toast_is_critical_and_silent() {
+        let seq = osc_sequence(OscFlavor::Osc99, "Mostrix", "Hi", "a", true);
+        assert_eq!(seq.matches(":u=2:s=c2lsZW50:").count(), 2);
+    }
+
+    #[test]
     fn osc_text_cannot_break_out_of_the_sequence() {
-        let seq = osc_sequence(OscFlavor::Osc777, "Mostrix", "a;b\x07c\x1b]0;x");
+        let seq = osc_sequence(OscFlavor::Osc777, "Mostrix", "a;b\x07c\x1b]0;x", "x", false);
         assert_eq!(seq, "\x1b]777;notify;Mostrix;abc]0x\x07");
     }
 

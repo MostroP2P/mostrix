@@ -312,7 +312,9 @@ pub fn toggle_notifications(app: &mut AppState) -> Result<(), String> {
 /// tell why a popup did or did not appear.
 fn test_notification_message(desktop_enabled: bool, channel: DesktopChannel) -> String {
     let desktop = match (desktop_enabled, channel) {
-        (false, _) => "desktop notification is off (notification_desktop = false in settings.toml)",
+        (false, _) => {
+            "desktop notification is off (set notification_desktop = true in settings.toml to enable)"
+        }
         (true, DesktopChannel::Osc(_)) => "desktop notification sent through the terminal",
         (true, DesktopChannel::External) => {
             "desktop notification sent with notify-send / osascript (install libnotify if none appears)"

@@ -48,7 +48,8 @@ notifications_enabled = true
 # action", "New message from your counterparty", ...). Never includes amounts,
 # invoices or chat text. Uses the terminal's own notifications on kitty, foot,
 # WezTerm, Ghostty and iTerm2, otherwise notify-send (Linux) / osascript (macOS).
-# Settings -> Test Notification checks that it works.
+# Settings -> Test Notification checks that it works. If this key is missing
+# (configs from older versions), desktop popups stay off.
 notification_desktop = true
 
 # Chat-copy fallback after native clipboard failure. May send chat text to the
