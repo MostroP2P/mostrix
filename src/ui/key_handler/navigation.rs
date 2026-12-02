@@ -300,9 +300,18 @@ fn handle_up_key(
             } else if matches!(
                 app.active_tab,
                 Tab::Admin(AdminTab::Settings) | Tab::User(UserTab::Settings)
-            ) && app.selected_settings_option > 0
-            {
-                app.selected_settings_option -= 1;
+            ) {
+                let options_count = match app.user_role {
+                    UserRole::Admin => crate::ui::tabs::settings_tab::ADMIN_SETTINGS_OPTIONS_COUNT,
+                    UserRole::User => crate::ui::tabs::settings_tab::USER_SETTINGS_OPTIONS_COUNT,
+                };
+                let max_index = options_count.saturating_sub(1);
+                if app.selected_settings_option == 0 {
+                    // At the top: wrap around to the last option
+                    app.selected_settings_option = max_index;
+                } else {
+                    app.selected_settings_option -= 1;
+                }
             }
         }
         UiMode::UserMode(UserMode::CreatingOrder(form)) => {
@@ -349,8 +358,6 @@ fn handle_up_key(
         | UiMode::AdminMode(AdminMode::ReviewingDisputeForFinalization { .. })
         | UiMode::AdminMode(AdminMode::ConfirmFinalizeDispute { .. })
         | UiMode::AdminMode(AdminMode::WaitingDisputeFinalization(_))
-        | UiMode::AdminMode(AdminMode::WaitingOrderInfo { .. })
-        | UiMode::AdminMode(AdminMode::OrderInfoView { .. })
         | UiMode::SaveAttachmentPopup(_)
         | UiMode::ObserverSaveAttachmentPopup(_)
         | UiMode::UserSaveAttachmentPopup(_, _)
@@ -390,7 +397,6 @@ fn handle_up_key(
         }
     }
 }
-
 fn handle_down_key(
     app: &mut AppState,
     orders: &Arc<Mutex<Vec<SmallOrder>>>,
@@ -486,7 +492,12 @@ fn handle_down_key(
                     UserRole::User => crate::ui::tabs::settings_tab::USER_SETTINGS_OPTIONS_COUNT,
                 };
                 let max_index = options_count.saturating_sub(1);
-                if app.selected_settings_option < max_index {
+                if options_count == 0 {
+                    app.selected_settings_option = 0;
+                } else if app.selected_settings_option >= max_index {
+                    // Reached the bottom: wrap around to the first option
+                    app.selected_settings_option = 0;
+                } else {
                     app.selected_settings_option += 1;
                 }
             }
@@ -541,8 +552,6 @@ fn handle_down_key(
         | UiMode::AdminMode(AdminMode::ReviewingDisputeForFinalization { .. })
         | UiMode::AdminMode(AdminMode::ConfirmFinalizeDispute { .. })
         | UiMode::AdminMode(AdminMode::WaitingDisputeFinalization(_))
-        | UiMode::AdminMode(AdminMode::WaitingOrderInfo { .. })
-        | UiMode::AdminMode(AdminMode::OrderInfoView { .. })
         | UiMode::SaveAttachmentPopup(_)
         | UiMode::ObserverSaveAttachmentPopup(_)
         | UiMode::UserSaveAttachmentPopup(_, _)
