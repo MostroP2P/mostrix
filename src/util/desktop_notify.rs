@@ -5,8 +5,9 @@
 //! - **OSC**: terminals with a known notification escape (kitty, foot, WezTerm,
 //!   Ghostty, iTerm2) get it written by [`crate::ui::terminal_alert`] next to
 //!   the bell. It reaches the user's desktop even over SSH and needs no binary.
-//! - **External**: elsewhere, a local `notify-send` (with the Mostrix icon) or
-//!   `osascript`, spawned fire-and-forget like [`crate::util::alert_sound`].
+//! - **External**: elsewhere, a local `notify-send` (with the Mostrix icon),
+//!   `osascript`, or on Windows a toast shown by `powershell.exe`, spawned
+//!   fire-and-forget like [`crate::util::alert_sound`].
 //!
 //! Without Message Preview the text never contains trade data (amounts,
 //! invoices, chat content): it can end up in a notification history or on a
@@ -37,11 +38,11 @@ pub enum OscFlavor {
 /// How desktop notifications are delivered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DesktopChannel {
-    /// No route (e.g. SSH into a terminal without a known escape, or Windows).
+    /// No route (e.g. SSH into a terminal without a known escape).
     Off,
     /// Written to the terminal as an escape sequence.
     Osc(OscFlavor),
-    /// A local command (`notify-send`, `osascript`).
+    /// A local command (`notify-send`, `osascript`, a Windows toast via `powershell.exe`).
     External,
 }
 
@@ -72,7 +73,7 @@ pub fn detect_channel(env: impl Fn(&str) -> Option<String>) -> DesktopChannel {
         }
     }
     // Over SSH a local command would notify the remote host, not the user.
-    if remote || cfg!(windows) {
+    if remote {
         return DesktopChannel::Off;
     }
     DesktopChannel::External
@@ -156,6 +157,83 @@ fn quoted(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
+/// AppUserModelID of Windows PowerShell, registered on every Windows 10/11
+/// install. An unregistered id makes `Show` fail silently, and registering one
+/// for Mostrix would need a Start Menu shortcut, so toasts borrow this one
+/// (Windows labels them "Windows PowerShell"; the toast text says Mostrix).
+const WINDOWS_TOAST_APP_ID: &str =
+    "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe";
+
+/// XML text with every character outside a small safe set written as a
+/// numeric character reference. The result has no quote of any kind (incl.
+/// PowerShell's Unicode quotes), so it is inert inside a single-quoted
+/// PowerShell string as well as in XML. Control characters are dropped (XML
+/// 1.0 cannot carry them).
+fn xml_inert(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control())
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | ',' | ':' | '(' | ')' | '-') {
+                c.to_string()
+            } else {
+                format!("&#{};", c as u32)
+            }
+        })
+        .collect()
+}
+
+/// Toast XML: title + body, optional icon, no toast sound (Mostrix plays its own
+/// tiered sound). Urgent toasts stay on screen longer.
+pub fn windows_toast_xml(body: &str, urgent: bool, icon: Option<&str>) -> String {
+    let duration = if urgent { "long" } else { "short" };
+    let image = icon
+        .map(|path| {
+            let uri = format!("file:///{}", path.replace('\\', "/"));
+            format!(
+                r#"<image placement="appLogoOverride" src="{}"/>"#,
+                xml_inert(&uri)
+            )
+        })
+        .unwrap_or_default();
+    format!(
+        r#"<toast duration="{duration}"><visual><binding template="ToastGeneric"><text>{}</text><text>{}</text>{image}</binding></visual><audio silent="true"/></toast>"#,
+        xml_inert(NOTIFICATION_TITLE),
+        xml_inert(body),
+    )
+}
+
+/// `powershell.exe` command that shows the toast through the WinRT toast API
+/// (Windows PowerShell 5.1 ships on every Windows 10/11; `pwsh` 7 cannot load
+/// WinRT types). The script goes through `-EncodedCommand` (UTF-16LE base64),
+/// so no command-line quoting is involved.
+fn windows_toast_command(body: &str, urgent: bool, icon: Option<&str>) -> SoundCommand {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let script = format!(
+        "$ErrorActionPreference = 'Stop'\n\
+         $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]\n\
+         $null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]\n\
+         $xml = New-Object Windows.Data.Xml.Dom.XmlDocument\n\
+         $xml.LoadXml('{}')\n\
+         [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{WINDOWS_TOAST_APP_ID}').Show([Windows.UI.Notifications.ToastNotification]::new($xml))\n",
+        windows_toast_xml(body, urgent, icon)
+    );
+    let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    SoundCommand::from_parts(
+        "powershell.exe",
+        [
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-EncodedCommand",
+        ]
+        .into_iter()
+        .map(String::from)
+        .chain([STANDARD.encode(utf16)])
+        .collect(),
+    )
+}
+
 /// Local commands to try, in order, for the [`DesktopChannel::External`] route.
 ///
 /// On Linux `notify-send` (libnotify) is often missing (e.g. Pop!_OS), so the
@@ -174,7 +252,7 @@ pub fn external_candidates(body: &str, urgent: bool, icon: Option<&str>) -> Vec<
         )];
     }
     if cfg!(windows) {
-        return Vec::new();
+        return vec![windows_toast_command(body, urgent, icon)];
     }
     let mut args = vec![
         "--app-name".to_string(),
@@ -301,7 +379,6 @@ mod tests {
         );
     }
 
-    #[cfg(not(windows))]
     #[test]
     fn unknown_local_terminal_uses_external_command() {
         assert_eq!(
@@ -318,7 +395,6 @@ mod tests {
         );
     }
 
-    #[cfg(not(windows))]
     #[test]
     fn multiplexer_skips_escapes() {
         assert_eq!(
@@ -435,6 +511,56 @@ mod tests {
                 "-1"
             ]
         );
+    }
+
+    #[test]
+    fn windows_toast_text_cannot_break_out() {
+        // Quotes (ASCII and PowerShell's Unicode ones), markup and controls.
+        let hostile = "a'b\u{2019}c\"<x>&$(calc)\x07`d";
+        let inert = xml_inert(hostile);
+        assert!(!inert.contains(['\'', '\u{2018}', '\u{2019}', '"', '<', '>', '$', '`']));
+        assert_eq!(
+            inert,
+            "a&#39;b&#8217;c&#34;&#60;x&#62;&#38;&#36;(calc)&#96;d"
+        );
+    }
+
+    #[test]
+    fn windows_toast_xml_is_silent_with_icon_and_urgency() {
+        let xml = windows_toast_xml("Hi", true, Some(r"C:\Users\me\mostrix-icon.png"));
+        assert!(xml.starts_with(r#"<toast duration="long">"#));
+        assert!(xml.contains("<text>Mostrix</text><text>Hi</text>"));
+        assert!(xml.contains(r#"<audio silent="true"/>"#));
+        assert!(
+            xml.contains("placement=\"appLogoOverride\" src=\"file:&#47;&#47;&#47;C:&#47;Users")
+        );
+        let xml = windows_toast_xml("Hi", false, None);
+        assert!(xml.starts_with(r#"<toast duration="short">"#));
+        assert!(!xml.contains("<image"));
+    }
+
+    #[test]
+    fn windows_toast_command_encodes_the_script() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let c = windows_toast_command("Hi", false, None);
+        assert_eq!(c.program, "powershell.exe");
+        assert_eq!(c.args[c.args.len() - 2], "-EncodedCommand");
+        let bytes = STANDARD.decode(c.args.last().unwrap()).unwrap();
+        let utf16: Vec<u16> = bytes
+            .chunks(2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]))
+            .collect();
+        let script = String::from_utf16(&utf16).unwrap();
+        assert!(script.contains("CreateToastNotifier('{1AC14E77"));
+        assert!(script.contains("<text>Hi</text>"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_uses_a_powershell_toast() {
+        let c = external_candidates("x", true, None);
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].program, "powershell.exe");
     }
 
     #[test]

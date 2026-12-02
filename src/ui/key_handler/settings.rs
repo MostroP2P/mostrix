@@ -361,11 +361,14 @@ fn test_notification_message(
         (true, DesktopChannel::Osc(_)) => {
             "desktop notification handed to the terminal (some terminals hide it while this window is focused)"
         }
+        (true, DesktopChannel::External) if cfg!(windows) => {
+            "desktop notification requested as a Windows toast (check Windows notification / Do not disturb settings if none appears)"
+        }
         (true, DesktopChannel::External) => {
             "desktop notification requested via notify-send / osascript (install libnotify if none appears)"
         }
         (true, DesktopChannel::Off) => {
-            "no desktop notification: this terminal has no known notification support over SSH / on Windows"
+            "no desktop notification: this terminal has no known notification support over SSH"
         }
     };
     let sound = if sound_enabled {
@@ -534,7 +537,12 @@ mod tests {
     fn test_message_reports_sound_and_desktop_route() {
         let m = test_notification_message(true, true, DesktopChannel::External);
         assert!(m.contains("bell, sound and"), "{m}");
-        assert!(m.contains("notify-send"), "{m}");
+        let route = if cfg!(windows) {
+            "Windows toast"
+        } else {
+            "notify-send"
+        };
+        assert!(m.contains(route), "{m}");
         let m = test_notification_message(false, false, DesktopChannel::External);
         assert!(m.contains("Sound is off"), "{m}");
         assert!(m.contains("desktop notification is off"), "{m}");
