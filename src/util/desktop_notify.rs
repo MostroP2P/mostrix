@@ -87,11 +87,22 @@ pub fn detect_channel_from_env() -> DesktopChannel {
 /// Longest preview snippet, in characters.
 const PREVIEW_MAX_CHARS: usize = 100;
 
-/// Bidi controls, zero-width characters and the BOM.
+/// Characters that can reorder or hide text without being visible: every
+/// Unicode bidi format character (LRM / RLM / ALM marks, the LRE…RLO embeddings
+/// and overrides, the LRI…PDI isolates), zero-width and invisible operators,
+/// the Mongolian vowel separator, interlinear annotation marks, tag characters
+/// (usable to smuggle hidden text) and the BOM.
 fn is_unsafe_format_char(c: char) -> bool {
     matches!(
         c,
-        '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}'
+        '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{E0000}'..='\u{E007F}'
     )
 }
 
@@ -178,6 +189,20 @@ pub fn osc_sequence(flavor: OscFlavor, title: &str, body: &str, id: &str, urgent
 /// Double-quoted literal for AppleScript and GVariant text (same escaping rules here).
 fn quoted(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// Escape freedesktop body markup (`<b>`, `<a href>`, `<img>`…), which most
+/// notification servers render: preview text must show as typed.
+fn markup_escaped(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// `notify-send` runs the body through `g_strcompress`, which would turn a
+/// literal `\n` or `\\` in chat text into escapes; double backslashes first.
+fn notify_send_body(text: &str) -> String {
+    markup_escaped(text).replace('\\', "\\\\")
 }
 
 /// AppUserModelID of Windows PowerShell, registered on every Windows 10/11
@@ -289,7 +314,7 @@ pub fn external_candidates(body: &str, urgent: bool, icon: Option<&str>) -> Vec<
         args.push(icon.to_string());
     }
     args.push(NOTIFICATION_TITLE.to_string());
-    args.push(body.to_string());
+    args.push(notify_send_body(body));
     let notify_send = SoundCommand::from_parts("notify-send", args);
 
     // Notify(app_name, replaces_id, app_icon, summary, body, actions, hints, expire_timeout)
@@ -314,7 +339,7 @@ pub fn external_candidates(body: &str, urgent: bool, icon: Option<&str>) -> Vec<
             "0".to_string(),
             quoted(icon.unwrap_or("")),
             quoted(NOTIFICATION_TITLE),
-            quoted(body),
+            quoted(&markup_escaped(body)),
             "[]".to_string(),
             format!("{{\"urgency\": <byte {}>}}", if urgent { 2 } else { 1 }),
             "-1".to_string(),
@@ -472,6 +497,18 @@ mod tests {
         assert!(snippet
             .chars()
             .all(|c| !c.is_control() && !is_unsafe_format_char(c)));
+        // ALM (not caught by `is_control`) and tag characters (hidden text).
+        assert_eq!(preview_snippet("a\u{061C}b\u{E0041}c"), "a b c");
+    }
+
+    #[test]
+    fn linux_body_shows_markup_and_backslashes_literally() {
+        assert_eq!(
+            markup_escaped("<b>x</b> & <a href=\"u\">"),
+            "&lt;b&gt;x&lt;/b&gt; &amp; &lt;a href=\"u\"&gt;"
+        );
+        // notify-send `g_strcompress`es the body: `\n` must stay two characters.
+        assert_eq!(notify_send_body(r"a\nb\\c<"), r"a\\nb\\\\c&lt;");
     }
 
     #[test]
