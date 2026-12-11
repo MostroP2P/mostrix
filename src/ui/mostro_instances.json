@@ -32,6 +32,18 @@
     "region": "🇪🇺 MostroEuropa"
   },
   {
+    "pubkey": "001bd4747d7d265edfe3bd3b7299886146ad850d51095fe77b763c32015685b9",
+    "region": "🇪🇨 Ecuador"
+  },
+  {
+    "pubkey": "00003f6be51b51a1a0cf9c94232ab1bba1f5c1bfd5a0e8687e9647558536b791",
+    "region": "🇲🇽 México"
+  },
+  {
+    "pubkey": "5ec475cf67a53e2f4fb67731777ef99e69ee891b3a970dab2171d7a0903420b2",
+    "region": "🇵🇾 Paraguay"
+  },
+  {
     "pubkey": "82fa8cb978b43c79b2156585bac2c011176a21d2aead6d9f7c575c005be88390",
     "region": "🌐 Default"
   }
