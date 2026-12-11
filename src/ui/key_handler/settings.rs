@@ -6,6 +6,16 @@ use lnurl::lightning_address::LightningAddress;
 use nostr_sdk::prelude::RelayUrl;
 use std::str::FromStr;
 
+/// `SelectMostroInstance` mode with the saved Mostro pubkey preselected.
+pub fn select_mostro_instance_mode() -> UiMode {
+    let current = crate::settings::load_settings_from_disk()
+        .map(|s| s.mostro_pubkey)
+        .unwrap_or_default();
+    UiMode::SelectMostroInstance(
+        crate::ui::mostro_instances::MostroInstancePicker::for_current(&current),
+    )
+}
+
 /// Result-returning core behind the settings helpers: load the latest on-disk
 /// state, apply `update_fn`, persist. `Ok(())` is returned only after a
 /// successful disk write, so callers can gate side effects (e.g. touching the

@@ -84,6 +84,24 @@ pub struct MostroInstancePicker {
     pub selected: usize,
 }
 
+impl MostroInstancePicker {
+    /// Picker with an empty filter and the row for `current_hex` selected, so
+    /// the active instance is in view even when the list scrolls. Falls back
+    /// to the first row for a custom or empty pubkey.
+    #[must_use]
+    pub fn for_current(current_hex: &str) -> Self {
+        let h = current_hex.trim();
+        let selected = catalog()
+            .iter()
+            .position(|n| n.pubkey.eq_ignore_ascii_case(h))
+            .unwrap_or(0);
+        Self {
+            filter: String::new(),
+            selected,
+        }
+    }
+}
+
 /// One row in the picker list.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MostroInstancePickerRow {
@@ -138,6 +156,23 @@ mod tests {
         assert!(is_trusted_pubkey(
             "da23a31d75572138ab8149911a04224812a34bda679caba7cb1824fdf7c592ec"
         ));
+    }
+
+    #[test]
+    fn for_current_selects_the_active_trusted_row() {
+        let default_hex = "82fa8cb978b43c79b2156585bac2c011176a21d2aead6d9f7c575c005be88390";
+        let picker = MostroInstancePicker::for_current(&default_hex.to_ascii_uppercase());
+        assert!(picker.filter.is_empty());
+        match &picker_rows("")[picker.selected] {
+            MostroInstancePickerRow::Trusted(n) => assert_eq!(n.pubkey, default_hex),
+            other => panic!("expected trusted row, got {other:?}"),
+        }
+
+        assert_eq!(MostroInstancePicker::for_current("").selected, 0);
+        assert_eq!(
+            MostroInstancePicker::for_current("not-a-trusted-key").selected,
+            0
+        );
     }
 
     #[test]

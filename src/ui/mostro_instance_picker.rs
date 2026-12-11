@@ -159,20 +159,17 @@ mod tests {
     fn picker_renders_trusted_regions() {
         let backend = TestBackend::new(80, 20);
         let mut terminal = Terminal::new(backend).unwrap();
-        let picker = MostroInstancePicker::default();
+        // Default is the last trusted row, past the 10-row viewport: opening
+        // the picker on the current node must still scroll it into view.
+        let current = "82fa8cb978b43c79b2156585bac2c011176a21d2aead6d9f7c575c005be88390";
+        let picker = MostroInstancePicker::for_current(current);
         terminal
-            .draw(|f| {
-                render_mostro_instance_picker(
-                    f,
-                    &picker,
-                    "82fa8cb978b43c79b2156585bac2c011176a21d2aead6d9f7c575c005be88390",
-                )
-            })
+            .draw(|f| render_mostro_instance_picker(f, &picker, current))
             .unwrap();
         let buf = terminal.backend().buffer();
         assert!(buffer_contains(buf, "Select Mostro Instance"));
         assert!(buffer_contains(buf, "Default"));
-        assert!(buffer_contains(buf, "Cuba"));
+        assert!(buffer_contains(buf, "Paraguay"));
         assert!(buffer_contains(buf, "★"));
     }
 

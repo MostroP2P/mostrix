@@ -150,9 +150,7 @@ pub fn handle_esc_key(app: &mut AppState) -> bool {
             true
         }
         UiMode::ConfirmMostroPubkey(_, _) => {
-            app.mode = UiMode::SelectMostroInstance(
-                crate::ui::mostro_instances::MostroInstancePicker::default(),
-            );
+            app.mode = crate::ui::key_handler::settings::select_mostro_instance_mode();
             true
         }
         UiMode::ConfirmRelay(relay_string, _) => {

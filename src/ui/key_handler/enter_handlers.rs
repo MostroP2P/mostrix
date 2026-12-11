@@ -61,8 +61,9 @@ use crate::ui::key_handler::settings::{
     load_blossom_servers_for_ui, plan_relay_reconcile, remove_blossom_server_from_settings,
     remove_relay_from_settings, restore_default_blossom_servers_in_settings,
     restore_default_relays_in_settings, save_blossom_server_to_settings, save_currency_to_settings,
-    save_mostro_pubkey_to_settings, save_relay_to_settings, test_notification, toggle_alert_switch,
-    toggle_notifications, validate_ln_address_format, AlertSwitch,
+    save_mostro_pubkey_to_settings, save_relay_to_settings, select_mostro_instance_mode,
+    test_notification, toggle_alert_switch, toggle_notifications, validate_ln_address_format,
+    AlertSwitch,
 };
 use crate::ui::key_handler::validation::{
     normalize_blossom_server_url, normalize_mostro_pubkey, normalize_relay_url,
@@ -1185,11 +1186,7 @@ fn handle_enter_settings_mode(
                 &key_string,
                 default_mode,
                 save_mostro_pubkey_to_settings,
-                |_input| {
-                    UiMode::SelectMostroInstance(
-                        crate::ui::mostro_instances::MostroInstancePicker::default(),
-                    )
-                },
+                |_input| select_mostro_instance_mode(),
             ) {
                 Ok(mode) => {
                     app.mode = mode;
@@ -1834,9 +1831,7 @@ fn handle_enter_normal_mode(app: &mut AppState, ctx: &super::EnterKeyContext<'_>
         match settings_action_for_index(app.user_role, app.selected_settings_option) {
             Some(SettingsMenuAction::SwitchMode) => handle_mode_switch(app),
             Some(SettingsMenuAction::ChangeMostroPubkey) => {
-                app.mode = UiMode::SelectMostroInstance(
-                    crate::ui::mostro_instances::MostroInstancePicker::default(),
-                );
+                app.mode = select_mostro_instance_mode();
             }
             Some(SettingsMenuAction::AddRelay) => app.mode = UiMode::AddRelay(key_state),
             Some(SettingsMenuAction::RemoveRelay) => {
