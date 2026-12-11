@@ -1,4 +1,6 @@
-//! Trusted Mostro instance catalog (mirrored from Mostro Mobile `communities.dart`).
+//! Trusted Mostro instance catalog (mirrored from the Mostro App's
+//! `TRUSTED_MOSTRO_NODES` in `MostroP2P/app` `rust/src/config.rs`, which replaced
+//! the archived Mostro Mobile `communities.dart`).
 //!
 //! Settings uses this list for the instance picker; users can still enter a
 //! custom npub/hex when it does not match a trusted row.
@@ -120,10 +122,16 @@ mod tests {
     #[test]
     fn catalog_includes_default_cuba_and_mostroeuropa() {
         let all = trusted_instances();
-        assert!(all.len() >= 9);
+        assert!(all.len() >= 12);
         assert!(all.iter().any(|n| n.region.contains("Default")));
         assert!(all.iter().any(|n| n.region.contains("Cuba")));
         assert!(all.iter().any(|n| n.region.contains("MostroEuropa")));
+        for region in ["Ecuador", "México", "Paraguay"] {
+            assert!(
+                all.iter().any(|n| n.region.contains(region)),
+                "missing trusted node for {region}"
+            );
+        }
         assert!(is_trusted_pubkey(
             "82fa8cb978b43c79b2156585bac2c011176a21d2aead6d9f7c575c005be88390"
         ));
